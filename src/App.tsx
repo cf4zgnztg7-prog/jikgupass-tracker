@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import {
   ArrowUpCircle,
+  Camera,
   CheckCircle2,
   ExternalLink,
   LogIn,
@@ -45,6 +46,8 @@ import { buildSampleShipments, PREVIEW_SHIPMENTS } from './sampleData';
 import { ShipmentCard } from './components/ShipmentCard';
 import { ShipmentModal, type ShipmentFormValues } from './components/ShipmentModal';
 import { SettingsModal } from './components/SettingsModal';
+import { BatchCaptureModal } from './components/BatchCaptureModal';
+import type { ParsedOrderDraft } from './utils/ocrParser';
 import {
   formatRelativeTime,
   type Shipment,
@@ -71,6 +74,9 @@ export function App() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingShipment, setEditingShipment] = useState<Shipment | null>(null);
   const [savingShipment, setSavingShipment] = useState(false);
+
+  const [captureModalOpen, setCaptureModalOpen] = useState(false);
+  const [savingBatch, setSavingBatch] = useState(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -330,6 +336,74 @@ export function App() {
       handleFirestoreError(err, OperationType.WRITE, 'shipments');
     } finally {
       setSavingShipment(false);
+    }
+  };
+
+  const handleBatchSaveShipments = async (items: ParsedOrderDraft[]) => {
+    if (items.length === 0) return;
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+
+    setSavingBatch(true);
+    const nowIso = new Date().toISOString();
+    const fallbackYear = String(new Date().getFullYear());
+    const validCarriers = new Set([
+      'cj',
+      'epost',
+      'hanjin',
+      'lotte',
+      'logen',
+      'kyungdong',
+      'ilyang',
+      'gs',
+      'cu',
+      'etc',
+    ]);
+
+    try {
+      await Promise.all(
+        items.map((item) => {
+          const cleanTitle = item.title.trim().slice(0, 120);
+          const cleanStore = (item.store || '해외직구').trim().slice(0, 80);
+          const cleanHbl = item.hblNo.replace(/\s+/g, '').slice(0, 64);
+          const cleanDomestic = item.domesticTrackingNo.replace(/\s+/g, '').slice(0, 64);
+          const cleanYear = /^\d{4}$/.test(item.blYear) ? item.blYear : fallbackYear;
+          const cleanCarrier = validCarriers.has(item.carrierCode) ? item.carrierCode : 'cj';
+
+          return addDoc(collection(db, 'shipments'), {
+            ownerId: activeUser.uid,
+            title: cleanTitle,
+            store: cleanStore,
+            hblNo: cleanHbl,
+            blYear: cleanYear,
+            carrierCode: cleanCarrier,
+            domesticTrackingNo: cleanDomestic,
+            stage: item.stage,
+            customsStatusText: (item.customsStatusText || '통관 정보 대기중').slice(0, 200),
+            customsLocation: '',
+            deliveryStatusText: (item.deliveryStatusText || '국내 택배 인계 대기중').slice(0, 200),
+            memo: (item.memo || '').slice(0, 500),
+            timeline: [
+              {
+                time: nowIso.slice(0, 16).replace('T', ' '),
+                location: cleanStore,
+                status: '캡처 일괄 등록 완료',
+                source: 'manual',
+              },
+            ],
+            hasNewUpdate: true,
+            lastCheckedAt: nowIso,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          });
+        })
+      );
+      setCaptureModalOpen(false);
+      showToast(`${items.length}건의 해외배송을 한 번에 목록에 저장했습니다!`, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'shipments');
+    } finally {
+      setSavingBatch(false);
     }
   };
 
@@ -851,15 +925,23 @@ export function App() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleReloadApp}
               title="페이지 전체 새로고침"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
             >
               <RotateCw className="h-3.5 w-3.5" />
               화면 새로고침
+            </button>
+            <button
+              type="button"
+              onClick={() => setCaptureModalOpen(true)}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700 sm:flex-none sm:text-sm"
+            >
+              <Camera className="h-4 w-4" />
+              캡처로 한번에 등록
             </button>
             <button
               type="button"
@@ -867,10 +949,10 @@ export function App() {
                 setEditingShipment(null);
                 setModalOpen(true);
               }}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 sm:flex-none"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800 sm:flex-none sm:text-sm"
             >
               <PackagePlus className="h-4 w-4" />
-              새 배송 등록
+              직접 등록
             </button>
           </div>
         </section>
@@ -930,6 +1012,14 @@ export function App() {
               <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
+                  onClick={() => setCaptureModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-indigo-700"
+                >
+                  <Camera className="h-4 w-4" />
+                  캡처로 한번에 등록
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setEditingShipment(null);
                     setModalOpen(true);
@@ -937,7 +1027,7 @@ export function App() {
                   className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700"
                 >
                   <PackagePlus className="h-4 w-4" />
-                  첫 배송 등록하기
+                  직접 등록하기
                 </button>
                 <button
                   type="button"
@@ -981,6 +1071,14 @@ export function App() {
           setEditingShipment(null);
         }}
         onSubmit={handleSaveShipment}
+      />
+
+      {/* Batch Screenshot / Text Capture Modal */}
+      <BatchCaptureModal
+        open={captureModalOpen}
+        saving={savingBatch}
+        onClose={() => setCaptureModalOpen(false)}
+        onSaveBatch={handleBatchSaveShipments}
       />
 
       {/* Settings & App Update Modal */}
