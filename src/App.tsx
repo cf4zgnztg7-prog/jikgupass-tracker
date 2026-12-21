@@ -272,7 +272,18 @@ export function App() {
               updatedAt: String(raw.updatedAt || ''),
             };
           });
-          items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          items.sort((a, b) => {
+            const toMs = (s: Shipment) => {
+              const t0 = s.timeline[0]?.time ? Date.parse(s.timeline[0].time.replace(' ', 'T')) : NaN;
+              const cr = s.createdAt ? Date.parse(s.createdAt) : NaN;
+              const up = s.updatedAt ? Date.parse(s.updatedAt) : NaN;
+              if (!Number.isNaN(cr)) return cr;
+              if (!Number.isNaN(t0)) return t0;
+              if (!Number.isNaN(up)) return up;
+              return 0;
+            };
+            return toMs(b) - toMs(a);
+          });
           setShipments(items);
           setLoadingData(false);
         },
@@ -428,7 +439,7 @@ export function App() {
 
     try {
       await Promise.all(
-        items.map((item) => {
+        items.map((item, idx) => {
           const cleanTitle = item.title.trim().slice(0, 120);
           const cleanStore = (item.store || '데일리샷').trim().slice(0, 80);
           const cleanHbl = item.hblNo.replace(/\s+/g, '').slice(0, 64);
@@ -436,6 +447,10 @@ export function App() {
           const cleanYear = /^\d{4}$/.test(item.blYear) ? item.blYear : fallbackYear;
           const cleanCarrier = validCarriers.has(item.carrierCode) ? item.carrierCode : 'cj';
           const isCompleted = item.stage === 'delivered';
+          const itemDateIso =
+            item.capturedDateIso && !Number.isNaN(Date.parse(item.capturedDateIso))
+              ? item.capturedDateIso.slice(0, 40)
+              : new Date(Date.now() - idx * 1000).toISOString();
           const capturedLabel = item.capturedStatusText
             ? `캡처 인식: ${item.capturedStatusText}`
             : isCompleted
@@ -461,7 +476,7 @@ export function App() {
             memo: (item.memo || '').slice(0, 500),
             timeline: [
               {
-                time: nowIso.slice(0, 16).replace('T', ' '),
+                time: itemDateIso.slice(0, 10),
                 location: cleanStore,
                 status: capturedLabel.slice(0, 200),
                 source: isCompleted ? 'delivery' : 'manual',
@@ -469,8 +484,8 @@ export function App() {
             ],
             hasNewUpdate: !isCompleted,
             lastCheckedAt: nowIso,
-            createdAt: nowIso,
-            updatedAt: nowIso,
+            createdAt: itemDateIso,
+            updatedAt: itemDateIso,
           });
         })
       );
@@ -766,6 +781,17 @@ export function App() {
         item.customsStatusText.toLowerCase().includes(q) ||
         item.deliveryStatusText.toLowerCase().includes(q)
       );
+    }).sort((a, b) => {
+      const toMs = (s: Shipment) => {
+        const cr = s.createdAt ? Date.parse(s.createdAt) : NaN;
+        const t0 = s.timeline[0]?.time ? Date.parse(s.timeline[0].time.replace(' ', 'T')) : NaN;
+        const up = s.updatedAt ? Date.parse(s.updatedAt) : NaN;
+        if (!Number.isNaN(cr)) return cr;
+        if (!Number.isNaN(t0)) return t0;
+        if (!Number.isNaN(up)) return up;
+        return 0;
+      };
+      return toMs(b) - toMs(a);
     });
   }, [activeTab, searchQuery, shipments]);
 
@@ -816,23 +842,23 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Multi-select Delete Toggle Button */}
+            {/* Compact Multi-select Delete Toggle Button */}
             <button
               type="button"
               onClick={toggleSelectMode}
               disabled={shipments.length === 0}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold shadow-xs transition disabled:opacity-50 sm:px-3.5 ${
+              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
                 selectMode
                   ? 'bg-red-600 text-white hover:bg-red-700'
-                  : 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                  : 'border border-red-200 bg-red-50/80 text-red-600 hover:bg-red-100'
               }`}
             >
               {selectMode ? (
-                <CheckSquare className="h-3.5 w-3.5" />
+                <CheckSquare className="h-3 w-3" />
               ) : (
-                <Trash2 className="h-3.5 w-3.5" />
+                <Trash2 className="h-3 w-3" />
               )}
-              <span>{selectMode ? '선택 모드 종료' : '목록 선택 삭제'}</span>
+              <span>{selectMode ? '종료' : '선택삭제'}</span>
             </button>
 
             {/* App Update / Hard Reload Button */}
@@ -1113,8 +1139,8 @@ export function App() {
 
         {/* Multi-Select Batch Delete Action Bar */}
         {selectMode && filteredShipments.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px]">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => {
@@ -1126,17 +1152,17 @@ export function App() {
               >
                 {filteredShipments.every((s) => selectedIds.has(s.id))
                   ? '전체 해제'
-                  : `현재 목록 전체 선택 (${filteredShipments.length}건)`}
+                  : `전체 선택 (${filteredShipments.length})`}
               </button>
-              <span className="font-semibold text-slate-700">
-                선택됨: <strong className="text-red-700">{selectedIds.size}건</strong>
+              <span className="font-semibold text-slate-600">
+                <strong className="text-red-700">{selectedIds.size}건</strong> 선택
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={toggleSelectMode}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50"
+                className="rounded-md border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-600 hover:bg-slate-50"
               >
                 취소
               </button>
@@ -1144,12 +1170,10 @@ export function App() {
                 type="button"
                 disabled={selectedIds.size === 0 || deletingSelected}
                 onClick={() => void handleDeleteSelected()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                {deletingSelected
-                  ? '삭제중...'
-                  : `선택 항목 삭제 (${selectedIds.size}건)`}
+                <Trash2 className="h-3 w-3" />
+                {deletingSelected ? '삭제중...' : `삭제 (${selectedIds.size})`}
               </button>
             </div>
           </div>

@@ -10,6 +10,7 @@ export interface ParsedOrderDraft {
   carrierCode: string;
   domesticTrackingNo: string;
   stage: ShipmentStage;
+  capturedDateIso: string;
   capturedStatusText: string;
   customsStatusText: string;
   deliveryStatusText: string;
@@ -285,6 +286,42 @@ function buildStatusFields(
   };
 }
 
+function extractCapturedDateIso(text: string, fallbackIndex: number): string {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth() + 1;
+
+  // 1. Full YYYY-MM-DD or YYYY.MM.DD
+  const fullMatch = text.match(/\b(20[2-3]\d)[.\-/](\d{1,2})[.\-/](\d{1,2})\b/);
+  if (fullMatch) {
+    const y = Number(fullMatch[1]);
+    const m = Number(fullMatch[2]);
+    const d = Number(fullMatch[3]);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      const sec = String(Math.max(0, 59 - fallbackIndex)).padStart(2, '0');
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T12:00:${sec}.000Z`;
+    }
+  }
+
+  // 2. Korean "12월 18일" dates (prefer the latest date mentioned on that card, e.g. 12월 19일 입항 / 12월 18일)
+  const krDates = Array.from(text.matchAll(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/g))
+    .map((m) => ({ month: Number(m[1]), day: Number(m[2]) }))
+    .filter((x) => x.month >= 1 && x.month <= 12 && x.day >= 1 && x.day <= 31);
+
+  if (krDates.length > 0) {
+    // Pick the rightmost/order date if multiple (or latest date)
+    const best = krDates.reduce((acc, cur) =>
+      cur.month * 100 + cur.day >= acc.month * 100 + acc.day ? cur : acc
+    );
+    const year = best.month > currentMonth + 1 ? currentYear - 1 : currentYear;
+    const sec = String(Math.max(0, 59 - fallbackIndex)).padStart(2, '0');
+    return `${year}-${String(best.month).padStart(2, '0')}-${String(best.day).padStart(2, '0')}T12:00:${sec}.000Z`;
+  }
+
+  // 3. Fallback preserving top-to-bottom screenshot order (top item = newest)
+  return new Date(now.getTime() - fallbackIndex * 1000).toISOString();
+}
+
 export function parseOrdersFromText(rawText: string, sourceLabel?: string): ParsedOrderDraft[] {
   const currentYear = String(new Date().getFullYear());
   const normalized = rawText
@@ -353,6 +390,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       const store = detectStore(contextText, globalStore);
       const carrierCode = detectCarrier(contextText, globalCarrier);
       const { customsStatusText, deliveryStatusText } = buildStatusFields(stage, capturedStatusText);
+      const capturedDateIso = extractCapturedDateIso(contextText, idx);
 
       const finalTitle =
         title && !/^상품명\s*없음$/i.test(title)
@@ -365,10 +403,11 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         title: finalTitle,
         store,
         hblNo: match.code.slice(0, 64),
-        blYear: currentYear,
+        blYear: capturedDateIso.slice(0, 4) || currentYear,
         carrierCode,
         domesticTrackingNo: /^\d{10,15}$/.test(match.code) ? match.code : '',
         stage,
+        capturedDateIso,
         capturedStatusText,
         customsStatusText,
         deliveryStatusText,
@@ -377,7 +416,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       });
     });
 
-    return drafts;
+    return drafts.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
   }
 
   // Strategy 2: Order-list screenshots with status badges even without tracking numbers
@@ -432,6 +471,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         anchor.stage,
         anchor.matchedLabel
       );
+      const capturedDateIso = extractCapturedDateIso(blockText, idx);
 
       drafts.push({
         tempId: `${Date.now()}-status-${idx}`,
@@ -439,10 +479,11 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         title: title || `${store} 위스키 주문 #${idx + 1}`,
         store,
         hblNo: '',
-        blYear: currentYear,
+        blYear: capturedDateIso.slice(0, 4) || currentYear,
         carrierCode,
         domesticTrackingNo: '',
         stage: anchor.stage,
+        capturedDateIso,
         capturedStatusText: anchor.matchedLabel.slice(0, 80),
         customsStatusText,
         deliveryStatusText,
@@ -454,7 +495,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       });
     });
 
-    return drafts;
+    return drafts.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
   }
 
   // Strategy 3: Price-anchored fallback
@@ -480,16 +521,18 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
           stage,
           detected?.matchedLabel || ''
         );
+        const capturedDateIso = extractCapturedDateIso(contextText, idx);
         drafts.push({
           tempId: `${Date.now()}-fallback-${idx}`,
           selected: true,
           title: candidate,
           store: detectStore(contextText, globalStore),
           hblNo: '',
-          blYear: currentYear,
+          blYear: capturedDateIso.slice(0, 4) || currentYear,
           carrierCode: detectCarrier(contextText, globalCarrier),
           domesticTrackingNo: '',
           stage,
+          capturedDateIso,
           capturedStatusText: detected?.matchedLabel || '',
           customsStatusText,
           deliveryStatusText,
@@ -501,7 +544,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
     }
   });
 
-  return drafts;
+  return drafts.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
 }
 
 function isBadgeFillPixel(r: number, g: number, b: number): boolean {

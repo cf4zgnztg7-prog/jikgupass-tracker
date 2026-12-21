@@ -225,6 +225,7 @@ export function BatchCaptureModal({
         carrierCode: 'cj',
         domesticTrackingNo: '',
         stage: 'overseas_shipping',
+        capturedDateIso: new Date().toISOString(),
         capturedStatusText: '',
         customsStatusText: '통관 정보 대기중',
         deliveryStatusText: '국내 택배 인계 대기중',

@@ -186,9 +186,9 @@ export function ShipmentCard({
               type="button"
               onClick={() => onDelete(shipment)}
               aria-label="배송 삭제"
-              className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+              className="rounded-lg border border-slate-200 p-1 text-slate-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
             >
-              <Trash2 className="h-4 w-4" />
+              <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
         </div>
@@ -365,8 +365,9 @@ export function ShipmentCard({
               <ChevronDown className="h-4 w-4" />
             )}
           </button>
-          <span className="text-[11px] text-slate-400">
-            입항연도 {shipment.blYear || new Date().getFullYear()}년
+          <span className="font-mono text-[11px] text-slate-400">
+            {(shipment.timeline[0]?.time || shipment.createdAt || '').slice(0, 10) ||
+              `${shipment.blYear || new Date().getFullYear()}년`}
           </span>
         </div>
 
