@@ -21,7 +21,7 @@ const STORE_MATCHERS: Array<{ name: string; regex: RegExp }> = [
   {
     name: '데일리샷',
     regex:
-      /(데일리샷|dailyshot|위스키|whisky|whiskey|싱글\s*몰트|버번|스카치|블렌디드|글렌피딕|글렌알라키|글렌모렌지|글렌리벳|맥캘란|발베니|아드벡|라프로익|라가불린|스프링뱅크|히비키|야마자키|하쿠슈|와일드터키|메이커스마크|우드포드|블랑톤|이글레어|버팔로트레이스|조니워커|발렌타인|캐스크\s*스트렝스|700\s*ml|750\s*ml)/i,
+      /(데일리샷|dailyshot|위스키|whisky|whiskey|suntory|산토리|umeshu|우메슈|싱글\s*몰트|버번|스카치|블렌디드|글렌피딕|글렌알라키|글렌모렌지|글렌리벳|맥캘란|발베니|아드벡|라프로익|라가불린|스프링뱅크|히비키|야마자키|하쿠슈|와일드터키|메이커스마크|우드포드|블랑톤|이글레어|버팔로트레이스|조니워커|발렌타인|캐스크\s*스트렝스|japanese\s*beer|640\s*ml|700\s*ml|750\s*ml)/i,
   },
   { name: '알리익스프레스', regex: /(알리익스프레스|알리|aliexpress|cainiao)/i },
   { name: '아마존 US', regex: /(아마존|amazon)/i },
@@ -70,16 +70,16 @@ const STAGE_RULES: Array<{ stage: ShipmentStage; label: string; regex: RegExp }>
       /(통관\s*진행|통관\s*중|통관\s*목록|수입\s*신고|세관\s*심사|통관\s*심사|통관\s*보류|보완\s*요구|관부가세|주세\s*납부|세금\s*납부|customs)/i,
   },
   {
-    stage: 'arrived_korea',
-    label: '국내 입항·반입',
-    regex:
-      /(국내\s*입항|입항\s*완료|입항\s*적하|반입\s*신고|보세\s*창고|하선|인천\s*공항|인천항|평택\s*세관|평택항|arrived)/i,
-  },
-  {
     stage: 'overseas_shipping',
     label: '해외 배송중',
     regex:
-      /(해외\s*배송|해외\s*발송|현지\s*배송|현지\s*발송|항공\s*운송|국제\s*운송|선적|출고\s*완료|발송\s*완료|shipped|in transit)/i,
+      /(도착\s*전|입항\s*전|해외\s*배송|해외\s*발송|현지\s*배송|현지\s*발송|항공\s*운송|국제\s*운송|선적|출고\s*완료|발송\s*완료|shipped|in transit)/i,
+  },
+  {
+    stage: 'arrived_korea',
+    label: '국내 입항·반입',
+    regex:
+      /(국내\s*입항|입항\s*완료|입항\s*적하|반입\s*신고|보세\s*창고|하선|\d+\s*일\s*입항|인천\s*공항|인천항|평택\s*세관|평택항|arrived)/i,
   },
   {
     stage: 'ordered',
@@ -104,8 +104,10 @@ function detectCarrier(text: string, fallback = 'cj'): string {
 }
 
 function detectStageWithLabel(text: string): { stage: ShipmentStage; matchedLabel: string } | null {
+  // Ignore negative phrases like "입항 정보 없음" when detecting arrival/customs
+  const sanitized = text.replace(/입항\s*정보\s*없음/g, '');
   for (const rule of STAGE_RULES) {
-    const match = text.match(rule.regex);
+    const match = sanitized.match(rule.regex);
     if (match) {
       return {
         stage: rule.stage,
@@ -130,7 +132,7 @@ function isLikelyPhoneOrDate(raw: string): boolean {
 function isStatusOnlyLine(line: string): boolean {
   const stripped = line
     .replace(
-      /(배송\s*완료|배달\s*완료|픽업\s*완료|수령\s*완료|구매\s*확정|거래\s*완료|국내\s*배송중?|배송\s*출발|배송\s*중|배달\s*중|통관\s*완료|반출\s*신고|반출\s*완료|수입신고\s*수리|통관\s*진행중?|통관\s*중|통관\s*심사중?|수입\s*신고|국내\s*입항|입항\s*완료|반입\s*신고|해외\s*배송중?|해외\s*발송|현지\s*배송|출고\s*완료|발송\s*완료|주문\s*완료|결제\s*완료|상품\s*준비중?|배송\s*준비중?)/gi,
+      /(배송\s*완료|배달\s*완료|픽업\s*완료|수령\s*완료|구매\s*확정|거래\s*완료|도착\s*전|국내\s*배송중?|배송\s*출발|배송\s*중|배달\s*중|통관\s*완료|반출\s*신고|반출\s*완료|수입신고\s*수리|통관\s*진행중?|통관\s*중|통관\s*심사중?|수입\s*신고|국내\s*입항|입항\s*완료|입항\s*정보\s*없음|반입\s*신고|해외\s*배송중?|해외\s*발송|현지\s*배송|출고\s*완료|발송\s*완료|주문\s*완료|결제\s*완료|상품\s*준비중?|배송\s*준비중?)/gi,
       ''
     )
     .replace(/[\s·•|/[\]()\-:>]+/g, '')
@@ -138,11 +140,26 @@ function isStatusOnlyLine(line: string): boolean {
   return stripped.length <= 2;
 }
 
+function isForwarderOrMetaLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (/^\(주\)|주식회사|엘엑스판토스|판토스|에이씨아이|월드와이드|관세법인|특송|익스프레스|로지스틱스/i.test(trimmed)) {
+    return true;
+  }
+  if (/^(알\s*수\s*없음|입항\s*정보\s*없음|서울\/인천|인천공항|평택항)/i.test(trimmed)) {
+    return true;
+  }
+  if (/(서울\/인천|12월|11월|10월|\d+월\s*\d+일\s*입항)/.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
 function isNoiseTitleLine(line: string): boolean {
   const trimmed = line.trim();
   if (trimmed.length < 3) return true;
   if (isStatusOnlyLine(trimmed)) return true;
-  if (/^[\d\s\-.,:/()[\]₩$%원개병]+$/.test(trimmed)) return true;
+  if (isForwarderOrMetaLine(trimmed)) return true;
+  if (/^[\d\s\-.,:/()[\]₩$%원개병_]+$/.test(trimmed)) return true;
   if (
     /^(배송\s*조회|통관\s*조회|주문\s*상세|운송장\s*번호|송장\s*번호|복사|공유|확인|취소|닫기|상세\s*보기|배송\s*현황|주문\s*내역|결제\s*금액|총\s*결제|할인|무료\s*배송|리뷰\s*쓰기|리뷰\s*작성|재구매|교환|반품|문의하기|알림톡|카카오톡|주문\s*일자|수령인|받는\s*분|데일리샷|해외직구|해외\s*직구|track|copy|details)$/i.test(
       trimmed
@@ -159,8 +176,17 @@ function isNoiseTitleLine(line: string): boolean {
 
 function cleanTitleCandidate(line: string): string {
   return line
+    // Remove OCR checkbox circle artifacts like "() ", "(_) ", "O ", "□ "
+    .replace(/^[\(\[\{_\sO0□■○◯=]{1,5}[\)\]\}]\s*/g, '')
     .replace(/^(상품명|품명|주문상품|물품명|위스키명)\s*[:：\-]?\s*/i, '')
     .replace(/^\[(데일리샷|해외직구|직구)\]\s*/i, '')
+    // Strip trailing status pill text recognized on the same line
+    .replace(
+      /\s*(배송\s*완료|통관\s*완료|도착\s*전|통관\s*진행중?|통관\s*중|국내\s*배송중?|해외\s*배송중?|배송\s*중|픽업\s*완료|수령\s*완료|주문\s*완료)\s*$/i,
+      ''
+    )
+    // Strip trailing quantity/weight labels like "수량(무게) : 1"
+    .replace(/\s*수량\s*\(?무게\)?\s*[:：]?\s*\d*\s*$/i, '')
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 120);
@@ -254,7 +280,7 @@ function buildStatusFields(
   }
   return {
     customsStatusText:
-      stage === 'ordered' ? '주문 완료 · 발송 대기중' : '해외 발송 · 국내 입항 대기중',
+      stage === 'ordered' ? '주문 완료 · 발송 대기중' : capturedStatusText || '도착 전 · 해외 이동중',
     deliveryStatusText: '국내 택배 인계 대기중',
   };
 }
@@ -279,15 +305,19 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
 
   const drafts: ParsedOrderDraft[] = [];
 
-  // Strategy 1: Anchored by tracking numbers with non-overlapping per-item windows
+  // Strategy 1: Anchored by tracking numbers with strict per-item boundaries
   if (trackingMatches.length > 0) {
     trackingMatches.forEach((match, idx) => {
-      const prevEnd = idx > 0 ? trackingMatches[idx - 1].lineIndex + 1 : 0;
-      const nextStart =
-        idx < trackingMatches.length - 1 ? trackingMatches[idx + 1].lineIndex - 1 : lines.length - 1;
+      // Previous item's arrival/date footer is typically 1 line AFTER its tracking number
+      const prevFloor = idx > 0 ? trackingMatches[idx - 1].lineIndex + 2 : 0;
+      // Next item's header starts at least 2 lines BEFORE the next tracking number
+      const nextCeil =
+        idx < trackingMatches.length - 1
+          ? Math.max(match.lineIndex + 1, trackingMatches[idx + 1].lineIndex - 2)
+          : lines.length - 1;
 
-      const start = Math.max(prevEnd, match.lineIndex - 4);
-      const end = Math.min(nextStart, match.lineIndex + 2);
+      const start = Math.max(prevFloor, match.lineIndex - 3);
+      const end = Math.min(nextCeil, match.lineIndex + 1);
       const contextLines = lines.slice(start, end + 1);
       const contextText = contextLines.join(' ');
 
@@ -314,25 +344,32 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         }
       }
 
-      const detected = detectStageWithLabel(contextText);
+      // Check title/header lines FIRST for explicit pill status (배송완료 / 통관완료 / 도착전) before footer ("12월 19일 입항")
+      const headerContext = lines.slice(start, match.lineIndex + 1).join(' ');
+      const detected =
+        detectStageWithLabel(headerContext) || detectStageWithLabel(contextText);
       const stage: ShipmentStage = detected?.stage || 'overseas_shipping';
-      const capturedStatusLine =
-        contextLines.find((l) => detectStageWithLabel(l) !== null) || detected?.matchedLabel || '';
+      const capturedStatusText = (detected?.matchedLabel || '').slice(0, 80);
       const store = detectStore(contextText, globalStore);
       const carrierCode = detectCarrier(contextText, globalCarrier);
-      const { customsStatusText, deliveryStatusText } = buildStatusFields(stage, capturedStatusLine);
+      const { customsStatusText, deliveryStatusText } = buildStatusFields(stage, capturedStatusText);
+
+      const finalTitle =
+        title && !/^상품명\s*없음$/i.test(title)
+          ? title
+          : `${store} 위스키 (${match.code.slice(-4)})`;
 
       drafts.push({
         tempId: `${Date.now()}-${idx}-${match.code}`,
         selected: true,
-        title: title || `${store} 위스키 주문 #${idx + 1}`,
+        title: finalTitle,
         store,
         hblNo: match.code.slice(0, 64),
         blYear: currentYear,
         carrierCode,
         domesticTrackingNo: /^\d{10,15}$/.test(match.code) ? match.code : '',
         stage,
-        capturedStatusText: (detected?.matchedLabel || capturedStatusLine).slice(0, 80),
+        capturedStatusText,
         customsStatusText,
         deliveryStatusText,
         memo: sourceLabel ? `캡처 자동등록 (${sourceLabel})` : '캡처·텍스트 일괄 등록',
@@ -343,12 +380,11 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
     return drafts;
   }
 
-  // Strategy 2: Order-list screenshots with status badges (e.g. Dailyshot 주문내역: 배송완료, 통관진행중, 해외배송중)
+  // Strategy 2: Order-list screenshots with status badges even without tracking numbers
   const statusAnchors: Array<{ lineIndex: number; stage: ShipmentStage; matchedLabel: string }> = [];
   lines.forEach((line, idx) => {
     const found = detectStageWithLabel(line);
     if (found) {
-      // Avoid duplicate anchors on consecutive lines for the same order card
       const prev = statusAnchors[statusAnchors.length - 1];
       if (!prev || idx - prev.lineIndex >= 2) {
         statusAnchors.push({ lineIndex: idx, stage: found.stage, matchedLabel: found.matchedLabel });
@@ -368,13 +404,15 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       const blockLines = lines.slice(blockStart, blockEnd + 1);
       const blockText = blockLines.join(' ');
 
-      // In Dailyshot order list, the status badge is usually right ABOVE the whisky name (or right below it)
-      let title = '';
-      for (let i = anchor.lineIndex + 1; i <= blockEnd; i++) {
-        const candidate = cleanTitleCandidate(lines[i]);
-        if (candidate && !isNoiseTitleLine(candidate) && !usedTitles.has(candidate)) {
-          title = candidate;
-          break;
+      let title = cleanTitleCandidate(lines[anchor.lineIndex]);
+      if (!title || isNoiseTitleLine(title)) {
+        title = '';
+        for (let i = anchor.lineIndex + 1; i <= blockEnd; i++) {
+          const candidate = cleanTitleCandidate(lines[i]);
+          if (candidate && !isNoiseTitleLine(candidate) && !usedTitles.has(candidate)) {
+            title = candidate;
+            break;
+          }
         }
       }
       if (!title) {
@@ -466,11 +504,24 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
   return drafts;
 }
 
+function isBadgeFillPixel(r: number, g: number, b: number): boolean {
+  const mx = Math.max(r, g, b);
+  const mn = Math.min(r, g, b);
+  const sat = mx - mn;
+  const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+  // Colored status pills (sky blue 통관완료, navy 배송완료, green, amber, etc.)
+  if (sat >= 28 && lum <= 228) return true;
+  // Solid medium-gray status pills (e.g. 도착 전 #808080)
+  if (sat < 28 && lum >= 75 && lum <= 175) return true;
+  return false;
+}
+
 /**
  * Enhances mobile/desktop screenshots before OCR:
- * - Upscales small captures for crisp character boundaries
- * - Converts dark-mode screenshots to black-on-white automatically
- * - Boosts grayscale contrast
+ * - Automatically detects colored/dark status pill badges (white text on blue/navy/gray pills)
+ *   and inverts ONLY the badge interior to crisp black-on-white so Tesseract reads 배송완료/통관완료/도착전!
+ * - Auto-inverts dark-mode screenshots
+ * - Upscales small screenshots & normalizes contrast
  */
 export async function preprocessImageForOcr(file: File): Promise<Blob> {
   return new Promise((resolve) => {
@@ -480,7 +531,7 @@ export async function preprocessImageForOcr(file: File): Promise<Blob> {
     img.onload = () => {
       URL.revokeObjectURL(url);
       try {
-        const scale = img.width < 1200 ? Math.min(2, 1800 / Math.max(1, img.width)) : 1;
+        const scale = img.width < 1100 ? Math.min(2, 1500 / Math.max(1, img.width)) : 1;
         const w = Math.round(img.width * scale);
         const h = Math.round(img.height * scale);
 
@@ -497,29 +548,204 @@ export async function preprocessImageForOcr(file: File): Promise<Blob> {
         ctx.fillRect(0, 0, w, h);
         ctx.drawImage(img, 0, 0, w, h);
 
-        const imageData = ctx.getImageData(0, 0, w, h);
-        const data = imageData.data;
+        const srcImageData = ctx.getImageData(0, 0, w, h);
+        const src = srcImageData.data;
 
+        // Detect dark mode
         let lumSum = 0;
         let sampleCount = 0;
-        for (let i = 0; i < data.length; i += 64) {
-          lumSum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        for (let i = 0; i < src.length; i += 64) {
+          lumSum += 0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2];
           sampleCount++;
         }
         const isDarkMode = sampleCount > 0 && lumSum / sampleCount < 115;
 
-        const contrast = 1.28;
-        for (let i = 0; i < data.length; i += 4) {
-          let gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const outImageData = ctx.createImageData(w, h);
+        const out = outImageData.data;
+        const contrast = 1.25;
+
+        for (let i = 0; i < src.length; i += 4) {
+          let gray = 0.299 * src[i] + 0.587 * src[i + 1] + 0.114 * src[i + 2];
           if (isDarkMode) gray = 255 - gray;
           gray = (gray - 128) * contrast + 128;
           gray = Math.max(0, Math.min(255, gray));
-          data[i] = gray;
-          data[i + 1] = gray;
-          data[i + 2] = gray;
+          out[i] = gray;
+          out[i + 1] = gray;
+          out[i + 2] = gray;
+          out[i + 3] = 255;
         }
 
-        ctx.putImageData(imageData, 0, 0);
+        // On light-mode screenshots, find colored/gray status pill badges and invert white text inside them
+        if (!isDarkMode) {
+          const cell = 4;
+          const gw = Math.floor(w / cell);
+          const gh = Math.floor(h / cell);
+          const grid = new Uint8Array(gw * gh);
+
+          for (let gy = 0; gy < gh; gy++) {
+            const y0 = gy * cell;
+            for (let gx = 0; gx < gw; gx++) {
+              const x0 = gx * cell;
+              let hits = 0;
+              for (let dy = 0; dy < cell; dy += 2) {
+                for (let dx = 0; dx < cell; dx += 2) {
+                  const idx = ((y0 + dy) * w + (x0 + dx)) * 4;
+                  if (isBadgeFillPixel(src[idx], src[idx + 1], src[idx + 2])) {
+                    hits++;
+                  }
+                }
+              }
+              if (hits >= 3) {
+                grid[gy * gw + gx] = 1;
+              }
+            }
+          }
+
+          // Dilate by 2 cells (8px) to bridge white text strokes inside pills
+          const dilated = new Uint8Array(gw * gh);
+          for (let gy = 0; gy < gh; gy++) {
+            for (let gx = 0; gx < gw; gx++) {
+              if (!grid[gy * gw + gx]) continue;
+              const yMin = Math.max(0, gy - 2);
+              const yMax = Math.min(gh - 1, gy + 2);
+              const xMin = Math.max(0, gx - 2);
+              const xMax = Math.min(gw - 1, gx + 2);
+              for (let ny = yMin; ny <= yMax; ny++) {
+                const rowOff = ny * gw;
+                for (let nx = xMin; nx <= xMax; nx++) {
+                  dilated[rowOff + nx] = 1;
+                }
+              }
+            }
+          }
+
+          // Connected components on dilated grid
+          const visited = new Uint8Array(gw * gh);
+          const queueX = new Int32Array(gw * gh);
+          const queueY = new Int32Array(gw * gh);
+          const boxes: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+          for (let gy = 0; gy < gh; gy++) {
+            for (let gx = 0; gx < gw; gx++) {
+              const startIdx = gy * gw + gx;
+              if (!dilated[startIdx] || visited[startIdx]) continue;
+
+              let head = 0;
+              let tail = 0;
+              queueX[tail] = gx;
+              queueY[tail] = gy;
+              tail++;
+              visited[startIdx] = 1;
+
+              let minX = gx;
+              let maxX = gx;
+              let minY = gy;
+              let maxY = gy;
+              let rawCells = 0;
+
+              while (head < tail) {
+                const cx = queueX[head];
+                const cy = queueY[head];
+                head++;
+                if (grid[cy * gw + cx]) rawCells++;
+                if (cx < minX) minX = cx;
+                if (cx > maxX) maxX = cx;
+                if (cy < minY) minY = cy;
+                if (cy > maxY) maxY = cy;
+
+                const neighbors = [
+                  [cx + 1, cy],
+                  [cx - 1, cy],
+                  [cx, cy + 1],
+                  [cx, cy - 1],
+                ];
+                for (const [nx, ny] of neighbors) {
+                  if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
+                    const nIdx = ny * gw + nx;
+                    if (dilated[nIdx] && !visited[nIdx]) {
+                      visited[nIdx] = 1;
+                      queueX[tail] = nx;
+                      queueY[tail] = ny;
+                      tail++;
+                    }
+                  }
+                }
+              }
+
+              const bw = (maxX - minX + 1) * cell;
+              const bh = (maxY - minY + 1) * cell;
+              const fillRatio = rawCells / Math.max(1, (maxX - minX + 1) * (maxY - minY + 1));
+
+              if (bw >= 52 && bh >= 22 && bw <= w * 0.55 && bh <= 145 && fillRatio >= 0.3) {
+                boxes.push({
+                  x1: minX * cell,
+                  y1: minY * cell,
+                  x2: Math.min(w, (maxX + 1) * cell),
+                  y2: Math.min(h, (maxY + 1) * cell),
+                });
+              }
+            }
+          }
+
+          // Invert white text inside each detected status pill to crisp black on pure white
+          const offsets = [4, 10, 18, 28];
+          for (const box of boxes) {
+            let bgLumSum = 0;
+            let bgCount = 0;
+            for (let y = box.y1; y < box.y2; y += 2) {
+              for (let x = box.x1; x < box.x2; x += 2) {
+                const idx = (y * w + x) * 4;
+                if (isBadgeFillPixel(src[idx], src[idx + 1], src[idx + 2])) {
+                  bgLumSum += 0.299 * src[idx] + 0.587 * src[idx + 1] + 0.114 * src[idx + 2];
+                  bgCount++;
+                }
+              }
+            }
+            const bgLum = bgCount > 0 ? bgLumSum / bgCount : 120;
+
+            for (let y = box.y1; y < box.y2; y++) {
+              for (let x = box.x1; x < box.x2; x++) {
+                const idx = (y * w + x) * 4;
+                const r = src[idx];
+                const g = src[idx + 1];
+                const b = src[idx + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                const sat = Math.max(r, g, b) - Math.min(r, g, b);
+
+                let outGray = 255;
+                if (!isBadgeFillPixel(r, g, b) && lum > Math.max(bgLum + 20, 190) && sat < 40) {
+                  let leftOk = false;
+                  let rightOk = false;
+                  for (const d of offsets) {
+                    const lx = Math.max(box.x1, x - d);
+                    const lIdx = (y * w + lx) * 4;
+                    if (isBadgeFillPixel(src[lIdx], src[lIdx + 1], src[lIdx + 2])) {
+                      leftOk = true;
+                      break;
+                    }
+                  }
+                  for (const d of offsets) {
+                    const rx = Math.min(box.x2 - 1, x + d);
+                    const rIdx = (y * w + rx) * 4;
+                    if (isBadgeFillPixel(src[rIdx], src[rIdx + 1], src[rIdx + 2])) {
+                      rightOk = true;
+                      break;
+                    }
+                  }
+                  if (leftOk && rightOk) {
+                    const t = Math.min(1, Math.max(0, (lum - bgLum) / Math.max(1, 255 - bgLum)));
+                    outGray = Math.round((1 - t) * 255);
+                  }
+                }
+                out[idx] = outGray;
+                out[idx + 1] = outGray;
+                out[idx + 2] = outGray;
+              }
+            }
+          }
+        }
+
+        ctx.putImageData(outImageData, 0, 0);
         canvas.toBlob((blob) => resolve(blob || file), 'image/png');
       } catch {
         resolve(file);

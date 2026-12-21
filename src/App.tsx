@@ -16,6 +16,7 @@ import {
   ArrowUpCircle,
   Camera,
   CheckCircle2,
+  CheckSquare,
   ExternalLink,
   Eye,
   EyeOff,
@@ -25,13 +26,13 @@ import {
   PackageCheck,
   PackagePlus,
   Plane,
-  RefreshCw,
   RotateCw,
   Search,
   Settings,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Truck,
 } from 'lucide-react';
 import {
@@ -52,7 +53,6 @@ import { SettingsModal } from './components/SettingsModal';
 import { BatchCaptureModal } from './components/BatchCaptureModal';
 import type { ParsedOrderDraft } from './utils/ocrParser';
 import {
-  formatRelativeTime,
   type Shipment,
   type ShipmentStage,
   type TrackLookupResponse,
@@ -85,9 +85,10 @@ export function App() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [revealCustomsCode, setRevealCustomsCode] = useState(false);
 
-  const [refreshingAll, setRefreshingAll] = useState(false);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [deletingSelected, setDeletingSelected] = useState(false);
   const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>({});
-  const [lastBatchRefresh, setLastBatchRefresh] = useState<string>('');
 
   const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
   const initialBuildIdRef = useRef<string | null>(null);
@@ -648,44 +649,40 @@ export function App() {
     [settings?.sweettrackerApiKey, settings?.unipassApiKey, showToast]
   );
 
-  const handleRefreshAll = async () => {
-    if (refreshingAll) return;
-    setRefreshingAll(true);
-    try {
-      await checkAppVersion(false);
-      if (shipments.length === 0) {
-        showToast('등록된 배송이 없습니다. 먼저 해외배송을 등록해 주세요.', 'info');
-        return;
-      }
-      const targets = shipments.filter((s) => s.stage !== 'delivered');
-      const listToRefresh = targets.length > 0 ? targets : shipments;
-      const results = await Promise.all(
-        listToRefresh.map((item) => refreshOneShipment(item, true))
-      );
-      const updatedCount = results.filter((r) => r.updated).length;
-      setLastBatchRefresh(new Date().toISOString());
+  const toggleSelectMode = () => {
+    setSelectMode((prev) => {
+      if (prev) setSelectedIds(new Set());
+      return !prev;
+    });
+  };
 
-      if (!user) {
-        showToast(
-          `예시 배송 ${listToRefresh.length}건 새로고침 완료 · 로그인하면 내 배송을 실시간 추적할 수 있어요.`,
-          'info'
-        );
-      } else if (updatedCount > 0) {
-        showToast(
-          `${listToRefresh.length}건 확인 완료 · ${updatedCount}건의 통관/배송 상태가 업데이트되었습니다!`,
-          'success'
-        );
-      } else {
-        const notice = results.find((r) => r.notice)?.notice;
-        showToast(
-          notice
-            ? `${listToRefresh.length}건 확인 완료 (${notice})`
-            : `${listToRefresh.length}건 모두 최신 상태입니다.`,
-          'info'
-        );
-      }
+  const toggleSelectId = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteSelected = async () => {
+    const ids = Array.from(selectedIds);
+    if (ids.length === 0) return;
+    if (!user) {
+      showToast('예시 데이터는 삭제되지 않습니다. 로그인 후 내 배송을 관리해 보세요.', 'info');
+      return;
+    }
+    if (!window.confirm(`선택한 ${ids.length}건의 배송 목록을 삭제할까요?`)) return;
+    setDeletingSelected(true);
+    try {
+      await Promise.all(ids.map((id) => deleteDoc(doc(db, 'shipments', id))));
+      setSelectedIds(new Set());
+      setSelectMode(false);
+      showToast(`선택한 ${ids.length}건의 배송 목록을 삭제했습니다.`, 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'shipments');
     } finally {
-      setRefreshingAll(false);
+      setDeletingSelected(false);
     }
   };
 
@@ -819,15 +816,23 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Primary Global Refresh Button */}
+            {/* Multi-select Delete Toggle Button */}
             <button
               type="button"
-              onClick={handleRefreshAll}
-              disabled={refreshingAll}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 sm:px-3.5"
+              onClick={toggleSelectMode}
+              disabled={shipments.length === 0}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold shadow-xs transition disabled:opacity-50 sm:px-3.5 ${
+                selectMode
+                  ? 'bg-red-600 text-white hover:bg-red-700'
+                  : 'border border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+              }`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
-              <span>{refreshingAll ? '새로고침중' : '전체 새로고침'}</span>
+              {selectMode ? (
+                <CheckSquare className="h-3.5 w-3.5" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              <span>{selectMode ? '선택 모드 종료' : '목록 선택 삭제'}</span>
             </button>
 
             {/* App Update / Hard Reload Button */}
@@ -1096,11 +1101,6 @@ export function App() {
             )}
           </div>
           <div className="flex items-center gap-3">
-            {lastBatchRefresh && (
-              <span className="text-[11px] text-slate-500">
-                마지막 전체 조회: {formatRelativeTime(lastBatchRefresh)}
-              </span>
-            )}
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -1110,6 +1110,50 @@ export function App() {
             </button>
           </div>
         </div>
+
+        {/* Multi-Select Batch Delete Action Bar */}
+        {selectMode && filteredShipments.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const allFilteredIds = filteredShipments.map((s) => s.id);
+                  const allChecked = allFilteredIds.every((id) => selectedIds.has(id));
+                  setSelectedIds(allChecked ? new Set() : new Set(allFilteredIds));
+                }}
+                className="font-bold text-red-700 hover:underline"
+              >
+                {filteredShipments.every((s) => selectedIds.has(s.id))
+                  ? '전체 해제'
+                  : `현재 목록 전체 선택 (${filteredShipments.length}건)`}
+              </button>
+              <span className="font-semibold text-slate-700">
+                선택됨: <strong className="text-red-700">{selectedIds.size}건</strong>
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={toggleSelectMode}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={selectedIds.size === 0 || deletingSelected}
+                onClick={() => void handleDeleteSelected()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3.5 py-1.5 font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingSelected
+                  ? '삭제중...'
+                  : `선택 항목 삭제 (${selectedIds.size}건)`}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Shipment List */}
         {loadingData ? (
@@ -1173,6 +1217,9 @@ export function App() {
                 key={shipment.id}
                 shipment={shipment}
                 isRefreshing={Boolean(refreshingIds[shipment.id])}
+                selectMode={selectMode}
+                selected={selectedIds.has(shipment.id)}
+                onToggleSelect={toggleSelectId}
                 onRefresh={(item) => void refreshOneShipment(item, false)}
                 onEdit={(item) => {
                   setEditingShipment(item);
