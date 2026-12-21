@@ -1,0 +1,338 @@
+import { useState } from 'react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Package,
+  Pencil,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Truck,
+} from 'lucide-react';
+import {
+  buildUnipassLookupUrl,
+  formatRelativeTime,
+  getCarrierInfo,
+  STAGE_MAP,
+  STAGES,
+  type Shipment,
+} from '../types';
+
+interface ShipmentCardProps {
+  shipment: Shipment;
+  isRefreshing: boolean;
+  onRefresh: (shipment: Shipment) => void;
+  onEdit: (shipment: Shipment) => void;
+  onDelete: (shipment: Shipment) => void;
+  onAcknowledgeUpdate: (shipment: Shipment) => void;
+  onCopy: (label: string, value: string) => void;
+}
+
+export function ShipmentCard({
+  shipment,
+  isRefreshing,
+  onRefresh,
+  onEdit,
+  onDelete,
+  onAcknowledgeUpdate,
+  onCopy,
+}: ShipmentCardProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [copiedField, setCopiedField] = useState<'hbl' | 'domestic' | null>(null);
+
+  const stageMeta = STAGE_MAP[shipment.stage] || STAGE_MAP.ordered;
+  const currentStepIdx = STAGES.findIndex((s) => s.id === shipment.stage);
+  const carrier = getCarrierInfo(shipment.carrierCode);
+  const effectiveDomesticNo = shipment.domesticTrackingNo || shipment.hblNo;
+
+  const handleCopy = (field: 'hbl' | 'domestic', label: string, value: string) => {
+    if (!value) return;
+    onCopy(label, value);
+    setCopiedField(field);
+    window.setTimeout(() => setCopiedField(null), 1600);
+  };
+
+  return (
+    <article
+      className={`group rounded-2xl border bg-white shadow-sm transition-all duration-200 hover:shadow-md ${
+        shipment.hasNewUpdate
+          ? 'border-blue-300 ring-2 ring-blue-100'
+          : 'border-slate-200/90'
+      }`}
+    >
+      <div className="p-4 sm:p-5">
+        {/* Top Row: Store, Update Badge, Actions */}
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                {shipment.store || '해외직구'}
+              </span>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stageMeta.badgeClass}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${stageMeta.dotClass}`} />
+                {stageMeta.label}
+              </span>
+              {shipment.hasNewUpdate && (
+                <button
+                  type="button"
+                  onClick={() => onAcknowledgeUpdate(shipment)}
+                  title="클릭하여 새 업데이트 배지 확인 처리"
+                  className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2.5 py-0.5 text-xs font-semibold text-white shadow-xs transition hover:bg-blue-700"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  새 업데이트
+                </button>
+              )}
+            </div>
+
+            <h3 className="truncate text-base font-bold text-slate-900 sm:text-lg">
+              {shipment.title}
+            </h3>
+
+            {shipment.memo && (
+              <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">{shipment.memo}</p>
+            )}
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onRefresh(shipment)}
+              disabled={isRefreshing}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>{isRefreshing ? '조회중' : '새로고침'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onEdit(shipment)}
+              aria-label="배송 정보 수정"
+              className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+            >
+              <Pencil className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(shipment)}
+              aria-label="배송 삭제"
+              className="rounded-xl border border-slate-200 p-1.5 text-slate-500 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* 7-Step Progress Bar */}
+        <div className="mt-4">
+          <div className="relative flex items-center justify-between">
+            <div className="absolute left-0 right-0 top-2.5 h-1 rounded-full bg-slate-100" />
+            <div
+              className="absolute left-0 top-2.5 h-1 rounded-full bg-gradient-to-r from-blue-600 to-emerald-500 transition-all duration-500"
+              style={{
+                width: `${(Math.max(0, currentStepIdx) / (STAGES.length - 1)) * 100}%`,
+              }}
+            />
+            {STAGES.map((step, idx) => {
+              const done = idx <= currentStepIdx;
+              const active = idx === currentStepIdx;
+              return (
+                <div key={step.id} className="relative z-10 flex flex-col items-center">
+                  <div
+                    className={`flex h-5 w-5 items-center justify-center rounded-full border-2 transition-all ${
+                      active
+                        ? 'border-blue-600 bg-white shadow-sm ring-4 ring-blue-100'
+                        : done
+                          ? 'border-blue-600 bg-blue-600 text-white'
+                          : 'border-slate-200 bg-white'
+                    }`}
+                  >
+                    {done && !active && <Check className="h-3 w-3 stroke-[3]" />}
+                    {active && <span className="h-2 w-2 rounded-full bg-blue-600" />}
+                  </div>
+                  <span
+                    className={`mt-1.5 text-[10px] font-medium sm:text-[11px] ${
+                      active
+                        ? 'font-bold text-blue-700'
+                        : done
+                          ? 'text-slate-700'
+                          : 'text-slate-400'
+                    }`}
+                  >
+                    {step.shortLabel}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Status Summary Grid: Customs + Domestic Delivery */}
+        <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+          {/* Customs Box */}
+          <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
+                <ShieldCheck className="h-4 w-4 text-indigo-600" />
+                <span>관세청 통관 현황</span>
+              </div>
+              {shipment.hblNo && (
+                <a
+                  href={buildUnipassLookupUrl(shipment.hblNo)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline"
+                >
+                  UNI-PASS
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+            <p className="mt-1.5 text-sm font-semibold text-slate-800">
+              {shipment.customsStatusText || '통관 정보 대기중'}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>{shipment.customsLocation || '세관 정보 없음'}</span>
+              {shipment.hblNo && (
+                <button
+                  type="button"
+                  onClick={() => handleCopy('hbl', '운송장(HBL) 번호', shipment.hblNo)}
+                  className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                >
+                  {shipment.hblNo}
+                  {copiedField === 'hbl' ? (
+                    <Check className="h-3 w-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-slate-400" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Domestic Delivery Box */}
+          <div className="rounded-xl border border-slate-100 bg-slate-50/80 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-blue-900">
+                <Truck className="h-4 w-4 text-blue-600" />
+                <span>국내 택배 ({carrier.name})</span>
+              </div>
+              {effectiveDomesticNo && (
+                <a
+                  href={carrier.buildUrl(effectiveDomesticNo)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
+                >
+                  택배조회
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
+            <p className="mt-1.5 text-sm font-semibold text-slate-800">
+              {shipment.deliveryStatusText || '국내 택배 인계 대기중'}
+            </p>
+            <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>마지막 확인: {formatRelativeTime(shipment.lastCheckedAt)}</span>
+              {effectiveDomesticNo && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleCopy('domestic', '국내 운송장 번호', effectiveDomesticNo)
+                  }
+                  className="inline-flex items-center gap-1 rounded bg-white px-1.5 py-0.5 font-mono text-[11px] text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100"
+                >
+                  {effectiveDomesticNo}
+                  {copiedField === 'domestic' ? (
+                    <Check className="h-3 w-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-3 w-3 text-slate-400" />
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Timeline Toggle */}
+        <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-3">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
+          >
+            <Package className="h-3.5 w-3.5 text-slate-400" />
+            <span>상세 통관·배송 이력 ({shipment.timeline.length}건)</span>
+            {expanded ? (
+              <ChevronUp className="h-4 w-4" />
+            ) : (
+              <ChevronDown className="h-4 w-4" />
+            )}
+          </button>
+          <span className="text-[11px] text-slate-400">
+            입항연도 {shipment.blYear || new Date().getFullYear()}년
+          </span>
+        </div>
+
+        {/* Expandable Timeline */}
+        {expanded && (
+          <div className="mt-3 space-y-2.5 rounded-xl bg-slate-50 p-3.5">
+            {shipment.timeline.length === 0 ? (
+              <p className="text-center text-xs text-slate-500">
+                아직 기록된 상세 이력이 없습니다. 새로고침 버튼을 눌러 최신 통관·배송 내역을 불러오세요.
+              </p>
+            ) : (
+              <ol className="relative space-y-3 border-l-2 border-slate-200 pl-4">
+                {shipment.timeline.map((evt, index) => (
+                  <li key={`${evt.time}-${index}`} className="relative">
+                    <span
+                      className={`absolute -left-[21px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-slate-50 ${
+                        index === 0
+                          ? 'bg-blue-600'
+                          : evt.source === 'customs'
+                            ? 'bg-indigo-400'
+                            : evt.source === 'delivery'
+                              ? 'bg-emerald-400'
+                              : 'bg-slate-400'
+                      }`}
+                    />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                          evt.source === 'customs'
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : evt.source === 'delivery'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {evt.source === 'customs'
+                          ? '관세청 통관'
+                          : evt.source === 'delivery'
+                            ? '국내 택배'
+                            : '직접 기록'}
+                      </span>
+                      <span className="text-xs font-semibold text-slate-800">{evt.status}</span>
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                      <span>{evt.location || '위치 미상'}</span>
+                      <span>·</span>
+                      <span className="font-mono">{evt.time}</span>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )}
+      </div>
+    </article>
+  );
+}

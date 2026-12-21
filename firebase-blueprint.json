@@ -1,0 +1,147 @@
+{
+  "entities": {
+    "Shipment": {
+      "title": "Overseas Shipment",
+      "description": "An overseas order with customs clearance (UNI-PASS) and domestic parcel tracking info",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the shipment owner",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Item or order name",
+          "maxLength": 120
+        },
+        "store": {
+          "type": "string",
+          "description": "Shopping mall or overseas seller name",
+          "maxLength": 80
+        },
+        "hblNo": {
+          "type": "string",
+          "description": "House Bill of Lading / overseas tracking number for UNI-PASS",
+          "maxLength": 64
+        },
+        "blYear": {
+          "type": "string",
+          "description": "4-digit arrival/BL year for UNI-PASS lookup",
+          "pattern": "^[0-9]{4}$"
+        },
+        "carrierCode": {
+          "type": "string",
+          "description": "Domestic Korean courier code",
+          "maxLength": 32
+        },
+        "domesticTrackingNo": {
+          "type": "string",
+          "description": "Domestic courier waybill/tracking number",
+          "maxLength": 64
+        },
+        "stage": {
+          "type": "string",
+          "description": "Normalized shipping stage: ordered, overseas_shipping, arrived_korea, customs_inspecting, customs_cleared, domestic_shipping, delivered",
+          "maxLength": 32
+        },
+        "customsStatusText": {
+          "type": "string",
+          "description": "Latest customs clearance status text",
+          "maxLength": 200
+        },
+        "customsLocation": {
+          "type": "string",
+          "description": "Latest customs warehouse or port location",
+          "maxLength": 120
+        },
+        "deliveryStatusText": {
+          "type": "string",
+          "description": "Latest domestic delivery status text",
+          "maxLength": 200
+        },
+        "memo": {
+          "type": "string",
+          "description": "User note for this shipment",
+          "maxLength": 500
+        },
+        "timeline": {
+          "type": "array",
+          "description": "Chronological tracking milestones (max 30 items)"
+        },
+        "hasNewUpdate": {
+          "type": "boolean",
+          "description": "Whether the latest refresh detected a status change"
+        },
+        "lastCheckedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last tracking refresh",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp of creation",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "stage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserSettings": {
+      "title": "User Tracking Settings",
+      "description": "Per-user API keys and refresh preferences",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the settings owner",
+          "maxLength": 128
+        },
+        "unipassApiKey": {
+          "type": "string",
+          "description": "Optional Korea Customs Service UNI-PASS Open API key",
+          "maxLength": 160
+        },
+        "sweettrackerApiKey": {
+          "type": "string",
+          "description": "Optional SweetTracker domestic parcel API key",
+          "maxLength": 160
+        },
+        "autoCheckUpdates": {
+          "type": "boolean",
+          "description": "Automatically check for app version updates"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last settings update",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "autoCheckUpdates",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/shipments/{shipmentId}": {
+      "schema": "Shipment",
+      "description": "User-owned overseas shipments with customs and delivery status"
+    },
+    "/userSettings/{userId}": {
+      "schema": "UserSettings",
+      "description": "Per-user tracking API settings keyed by Firebase Auth UID"
+    }
+  }
+}

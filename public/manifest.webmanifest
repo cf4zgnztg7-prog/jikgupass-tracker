@@ -1,0 +1,17 @@
+{
+  "name": "직구패스 — 해외배송 통관·배송 트래커",
+  "short_name": "직구패스",
+  "description": "내가 주문한 해외직구 통관과 국내 배송을 한눈에 확인하고 새로고침하세요.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#1e3a8a",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

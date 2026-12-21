@@ -1,0 +1,202 @@
+rules_version = '2';
+
+// Assumed Data Model:
+//   Collection shipments (ID: auto-generated) ->
+//     ownerId: string (required, immutable, 1..128)
+//     title: string (required, 1..120)
+//     store: string (required, 0..80)
+//     hblNo: string (required, 0..64)
+//     blYear: string (required, 4 digits ^[0-9]{4}$)
+//     carrierCode: string (required, enum of supported Korean carriers)
+//     domesticTrackingNo: string (required, 0..64)
+//     stage: string (required, enum of 7 shipping stages)
+//     customsStatusText: string (required, 0..200)
+//     customsLocation: string (required, 0..120)
+//     deliveryStatusText: string (required, 0..200)
+//     memo: string (required, 0..500)
+//     timeline: list (required, size <= 30; items are maps with time, location, status, source)
+//     hasNewUpdate: bool (required)
+//     lastCheckedAt: string (required, 0..40)
+//     createdAt: string (required, immutable, 1..40)
+//     updatedAt: string (required, 1..40)
+//   Collection userSettings (ID: Firebase Auth UID) ->
+//     ownerId: string (required, immutable, == userId, 1..128)
+//     unipassApiKey: string (required, 0..160)
+//     sweettrackerApiKey: string (required, 0..160)
+//     autoCheckUpdates: bool (required)
+//     updatedAt: string (required, 1..40)
+//
+// Access Matrix:
+//   Collection shipments ->
+//     get, list: owner only (resource.data.ownerId == request.auth.uid)
+//     create: signed-in owner (request.resource.data.ownerId == request.auth.uid && isValidShipment)
+//     update: owner only (immutable: ownerId, createdAt; mutable: shipment tracking fields with isValidShipment)
+//     delete: owner only (resource.data.ownerId == request.auth.uid)
+//   Collection userSettings ->
+//     get, delete: owner only (request.auth.uid == userId)
+//     list: denied (prevent enumeration of user API settings)
+//     create: owner only (request.auth.uid == userId && request.resource.data.ownerId == userId && isValidUserSettings)
+//     update: owner only (immutable: ownerId; mutable: unipassApiKey, sweettrackerApiKey, autoCheckUpdates, updatedAt with isValidUserSettings)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidStage(stage) {
+      return stage is string
+        && stage in [
+          'ordered',
+          'overseas_shipping',
+          'arrived_korea',
+          'customs_inspecting',
+          'customs_cleared',
+          'domestic_shipping',
+          'delivered'
+        ];
+    }
+
+    function isValidCarrierCode(code) {
+      return code is string
+        && code in [
+          'cj',
+          'epost',
+          'hanjin',
+          'lotte',
+          'logen',
+          'kyungdong',
+          'ilyang',
+          'gs',
+          'cu',
+          'etc'
+        ];
+    }
+
+    function isValidTimelineItem(item) {
+      return item is map
+        && item.keys().hasAll(['time', 'location', 'status', 'source'])
+        && item.keys().hasOnly(['time', 'location', 'status', 'source'])
+        && item.time is string && item.time.size() <= 40
+        && item.location is string && item.location.size() <= 120
+        && item.status is string && item.status.size() <= 200
+        && item.source is string && item.source in ['customs', 'delivery', 'manual'];
+    }
+
+    function isValidShipment(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'store',
+          'hblNo',
+          'blYear',
+          'carrierCode',
+          'domesticTrackingNo',
+          'stage',
+          'customsStatusText',
+          'customsLocation',
+          'deliveryStatusText',
+          'memo',
+          'timeline',
+          'hasNewUpdate',
+          'lastCheckedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'store',
+          'hblNo',
+          'blYear',
+          'carrierCode',
+          'domesticTrackingNo',
+          'stage',
+          'customsStatusText',
+          'customsLocation',
+          'deliveryStatusText',
+          'memo',
+          'timeline',
+          'hasNewUpdate',
+          'lastCheckedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.store is string && data.store.size() <= 80
+        && data.hblNo is string && data.hblNo.size() <= 64
+        && data.blYear is string && data.blYear.matches('^[0-9]{4}$')
+        && isValidCarrierCode(data.carrierCode)
+        && data.domesticTrackingNo is string && data.domesticTrackingNo.size() <= 64
+        && isValidStage(data.stage)
+        && data.customsStatusText is string && data.customsStatusText.size() <= 200
+        && data.customsLocation is string && data.customsLocation.size() <= 120
+        && data.deliveryStatusText is string && data.deliveryStatusText.size() <= 200
+        && data.memo is string && data.memo.size() <= 500
+        && data.timeline is list && data.timeline.size() <= 30
+        && (data.timeline.size() == 0 || isValidTimelineItem(data.timeline[0]))
+        && data.hasNewUpdate is bool
+        && data.lastCheckedAt is string && data.lastCheckedAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'unipassApiKey',
+          'sweettrackerApiKey',
+          'autoCheckUpdates',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'unipassApiKey',
+          'sweettrackerApiKey',
+          'autoCheckUpdates',
+          'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.unipassApiKey is string && data.unipassApiKey.size() <= 160
+        && data.sweettrackerApiKey is string && data.sweettrackerApiKey.size() <= 160
+        && data.autoCheckUpdates is bool
+        && data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 40;
+    }
+
+    match /shipments/{shipmentId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidShipment(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && isValidShipment(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt']);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /userSettings/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && request.resource.data.ownerId == userId
+        && isValidUserSettings(request.resource.data);
+      allow update: if isOwner(userId)
+        && isValidUserSettings(request.resource.data)
+        && areImmutableFieldsUnchanged(['ownerId']);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

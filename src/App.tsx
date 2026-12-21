@@ -1,0 +1,1019 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import {
+  ArrowUpCircle,
+  CheckCircle2,
+  ExternalLink,
+  LogIn,
+  LogOut,
+  PackageCheck,
+  PackagePlus,
+  Plane,
+  RefreshCw,
+  RotateCw,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  Sparkles,
+  Truck,
+} from 'lucide-react';
+import {
+  auth,
+  db,
+  getStandaloneUrl,
+  handleFirestoreError,
+  isEmbeddedPreview,
+  OperationType,
+  POPUP_FALLBACK_CODES,
+  signInWithGoogle,
+  signOutUser,
+} from './firebase';
+import { buildSampleShipments, PREVIEW_SHIPMENTS } from './sampleData';
+import { ShipmentCard } from './components/ShipmentCard';
+import { ShipmentModal, type ShipmentFormValues } from './components/ShipmentModal';
+import { SettingsModal } from './components/SettingsModal';
+import {
+  formatRelativeTime,
+  type Shipment,
+  type ShipmentStage,
+  type TrackLookupResponse,
+  type UserSettings,
+  type VersionInfo,
+} from './types';
+
+type FilterTab = 'all' | 'overseas' | 'customs' | 'domestic' | 'delivered';
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [showOpenBrowserLink, setShowOpenBrowserLink] = useState(false);
+
+  const [shipments, setShipments] = useState<Shipment[]>(PREVIEW_SHIPMENTS);
+  const [settings, setSettings] = useState<UserSettings | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<FilterTab>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingShipment, setEditingShipment] = useState<Shipment | null>(null);
+  const [savingShipment, setSavingShipment] = useState(false);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>({});
+  const [lastBatchRefresh, setLastBatchRefresh] = useState<string>('');
+
+  const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
+  const initialBuildIdRef = useRef<string | null>(null);
+  const [hasAppUpdate, setHasAppUpdate] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+
+  const [toast, setToast] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(
+    null
+  );
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((text: string, type: 'info' | 'success' | 'error' = 'info') => {
+    setToast({ text, type });
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4200);
+  }, []);
+
+  // Poll /api/version to detect newly deployed app updates
+  const checkAppVersion = useCallback(
+    async (manual = false) => {
+      if (manual) setCheckingUpdate(true);
+      try {
+        const res = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = (await res.json()) as VersionInfo;
+        setVersionInfo(data);
+        if (!initialBuildIdRef.current) {
+          initialBuildIdRef.current = data.buildId;
+        } else if (data.buildId !== initialBuildIdRef.current) {
+          setHasAppUpdate(true);
+          if (manual) {
+            showToast('새 버전이 감지되었습니다! 새로고침 버튼을 눌러 업데이트하세요.', 'success');
+          }
+          return;
+        }
+        if (manual) {
+          showToast(`최신 버전(v${data.version})을 사용 중입니다.`, 'info');
+        }
+      } catch {
+        if (manual) {
+          showToast('업데이트 확인 중 일시적인 오류가 발생했습니다.', 'error');
+        }
+      } finally {
+        if (manual) setCheckingUpdate(false);
+      }
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    void checkAppVersion(false);
+    const interval = window.setInterval(() => {
+      if (settings?.autoCheckUpdates ?? true) {
+        void checkAppVersion(false);
+      }
+    }, 120_000);
+
+    const onFocus = () => {
+      if (settings?.autoCheckUpdates ?? true) {
+        void checkAppVersion(false);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [checkAppVersion, settings?.autoCheckUpdates]);
+
+  // Auth + scoped Firestore listeners
+  useEffect(() => {
+    let unsubShipments: Unsubscribe | null = null;
+    let unsubSettings: Unsubscribe | null = null;
+
+    const unsubAuth = onAuthStateChanged(auth, (currentUser) => {
+      unsubShipments?.();
+      unsubSettings?.();
+      unsubShipments = null;
+      unsubSettings = null;
+
+      setUser(currentUser);
+      setAuthReady(true);
+
+      if (!currentUser) {
+        setShipments(PREVIEW_SHIPMENTS);
+        setSettings(null);
+        setLoadingData(false);
+        return;
+      }
+
+      setLoadingData(true);
+      const shipmentsQuery = query(
+        collection(db, 'shipments'),
+        where('ownerId', '==', currentUser.uid)
+      );
+
+      unsubShipments = onSnapshot(
+        shipmentsQuery,
+        (snapshot) => {
+          const items: Shipment[] = snapshot.docs.map((d) => {
+            const raw = d.data();
+            return {
+              id: d.id,
+              ownerId: String(raw.ownerId || currentUser.uid),
+              title: String(raw.title || ''),
+              store: String(raw.store || ''),
+              hblNo: String(raw.hblNo || ''),
+              blYear: String(raw.blYear || String(new Date().getFullYear())),
+              carrierCode: String(raw.carrierCode || 'cj'),
+              domesticTrackingNo: String(raw.domesticTrackingNo || ''),
+              stage: (raw.stage as ShipmentStage) || 'ordered',
+              customsStatusText: String(raw.customsStatusText || ''),
+              customsLocation: String(raw.customsLocation || ''),
+              deliveryStatusText: String(raw.deliveryStatusText || ''),
+              memo: String(raw.memo || ''),
+              timeline: Array.isArray(raw.timeline) ? raw.timeline : [],
+              hasNewUpdate: Boolean(raw.hasNewUpdate),
+              lastCheckedAt: String(raw.lastCheckedAt || ''),
+              createdAt: String(raw.createdAt || ''),
+              updatedAt: String(raw.updatedAt || ''),
+            };
+          });
+          items.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          setShipments(items);
+          setLoadingData(false);
+        },
+        (err) => {
+          setLoadingData(false);
+          handleFirestoreError(err, OperationType.LIST, 'shipments');
+        }
+      );
+
+      const settingsRef = doc(db, 'userSettings', currentUser.uid);
+      unsubSettings = onSnapshot(
+        settingsRef,
+        (snap) => {
+          if (snap.exists()) {
+            const raw = snap.data();
+            setSettings({
+              ownerId: String(raw.ownerId || currentUser.uid),
+              unipassApiKey: String(raw.unipassApiKey || ''),
+              sweettrackerApiKey: String(raw.sweettrackerApiKey || ''),
+              autoCheckUpdates: raw.autoCheckUpdates !== false,
+              updatedAt: String(raw.updatedAt || ''),
+            });
+          } else {
+            setSettings(null);
+          }
+        },
+        (err) => {
+          handleFirestoreError(err, OperationType.GET, `userSettings/${currentUser.uid}`);
+        }
+      );
+    });
+
+    return () => {
+      unsubShipments?.();
+      unsubSettings?.();
+      unsubAuth();
+    };
+  }, []);
+
+  const ensureSignedIn = useCallback(async (): Promise<User | null> => {
+    if (auth.currentUser) return auth.currentUser;
+    try {
+      const signedIn = await signInWithGoogle();
+      setShowOpenBrowserLink(false);
+      if (signedIn) {
+        showToast(`${signedIn.displayName || '사용자'}님, 환영합니다! 내 배송 목록이 동기화됩니다.`, 'success');
+      }
+      return signedIn;
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      if (POPUP_FALLBACK_CODES.has(code) || isEmbeddedPreview()) {
+        setShowOpenBrowserLink(true);
+        showToast('로그인 팝업이 차단되었습니다. 새 브라우저 창에서 열어 로그인해 주세요.', 'error');
+      } else {
+        showToast('Google 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.', 'error');
+      }
+      return null;
+    }
+  }, [showToast]);
+
+  const handleReloadApp = useCallback(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('r', String(Date.now()));
+    window.location.replace(url.toString());
+  }, []);
+
+  const handleSaveShipment = async (values: ShipmentFormValues) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+
+    setSavingShipment(true);
+    const nowIso = new Date().toISOString();
+
+    try {
+      if (editingShipment && !editingShipment.id.startsWith('sample-')) {
+        const ref = doc(db, 'shipments', editingShipment.id);
+        await updateDoc(ref, {
+          title: values.title,
+          store: values.store,
+          hblNo: values.hblNo,
+          blYear: values.blYear,
+          carrierCode: values.carrierCode,
+          domesticTrackingNo: values.domesticTrackingNo,
+          stage: values.stage,
+          customsStatusText: values.customsStatusText,
+          customsLocation: values.customsLocation,
+          deliveryStatusText: values.deliveryStatusText,
+          memo: values.memo,
+          updatedAt: nowIso,
+        });
+        showToast('해외배송 정보가 수정되었습니다.', 'success');
+      } else {
+        await addDoc(collection(db, 'shipments'), {
+          ownerId: activeUser.uid,
+          title: values.title,
+          store: values.store,
+          hblNo: values.hblNo,
+          blYear: values.blYear,
+          carrierCode: values.carrierCode,
+          domesticTrackingNo: values.domesticTrackingNo,
+          stage: values.stage,
+          customsStatusText: values.customsStatusText || '통관 정보 대기중',
+          customsLocation: values.customsLocation || '',
+          deliveryStatusText: values.deliveryStatusText || '국내 택배 인계 대기중',
+          memo: values.memo,
+          timeline: [
+            {
+              time: nowIso.slice(0, 16).replace('T', ' '),
+              location: values.store || '해외직구',
+              status: '해외배송 추적 등록 완료',
+              source: 'manual',
+            },
+          ],
+          hasNewUpdate: false,
+          lastCheckedAt: nowIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        });
+        showToast('새 해외배송이 등록되었습니다.', 'success');
+      }
+      setModalOpen(false);
+      setEditingShipment(null);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'shipments');
+    } finally {
+      setSavingShipment(false);
+    }
+  };
+
+  const handleDeleteShipment = async (shipment: Shipment) => {
+    if (!user) {
+      showToast('예시 데이터는 삭제되지 않습니다. 로그인 후 내 배송을 등록해 보세요.', 'info');
+      return;
+    }
+    if (!window.confirm(`"${shipment.title}" 배송 항목을 삭제할까요?`)) return;
+    try {
+      await deleteDoc(doc(db, 'shipments', shipment.id));
+      showToast('배송 항목을 삭제했습니다.', 'info');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `shipments/${shipment.id}`);
+    }
+  };
+
+  const handleAcknowledgeUpdate = async (shipment: Shipment) => {
+    if (!user) {
+      setShipments((prev) =>
+        prev.map((s) => (s.id === shipment.id ? { ...s, hasNewUpdate: false } : s))
+      );
+      return;
+    }
+    try {
+      await updateDoc(doc(db, 'shipments', shipment.id), {
+        hasNewUpdate: false,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `shipments/${shipment.id}`);
+    }
+  };
+
+  const handleImportSamples = async () => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      const samples = buildSampleShipments(activeUser.uid);
+      await Promise.all(samples.map((item) => addDoc(collection(db, 'shipments'), item)));
+      showToast('예시 해외배송 3건을 내 목록에 추가했습니다.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'shipments');
+    }
+  };
+
+  const refreshOneShipment = useCallback(
+    async (shipment: Shipment, silent = false): Promise<{ updated: boolean; notice?: string }> => {
+      setRefreshingIds((prev) => ({ ...prev, [shipment.id]: true }));
+      const nowIso = new Date().toISOString();
+
+      try {
+        // Preview mode (visitor not signed in yet): simulate live refresh check smoothly
+        if (!auth.currentUser) {
+          await new Promise((r) => window.setTimeout(r, 450));
+          setShipments((prev) =>
+            prev.map((s) =>
+              s.id === shipment.id ? { ...s, lastCheckedAt: nowIso } : s
+            )
+          );
+          if (!silent) {
+            showToast(
+              '예시 배송 상태를 확인했습니다. 로그인하고 내 운송장을 등록하면 실시간 조회가 가능합니다.',
+              'info'
+            );
+          }
+          return { updated: false };
+        }
+
+        const idToken = await auth.currentUser.getIdToken();
+        const resp = await fetch('/api/track/lookup', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            hblNo: shipment.hblNo,
+            blYear: shipment.blYear,
+            carrierCode: shipment.carrierCode,
+            domesticTrackingNo: shipment.domesticTrackingNo || shipment.hblNo,
+            unipassApiKey: settings?.unipassApiKey || '',
+            sweettrackerApiKey: settings?.sweettrackerApiKey || '',
+          }),
+        });
+
+        const data = (await resp.json()) as TrackLookupResponse;
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || '조회 요청에 실패했습니다.');
+        }
+
+        const nextCustomsStatus = data.customs?.found
+          ? data.customs.statusText || shipment.customsStatusText
+          : shipment.customsStatusText;
+        const nextCustomsLoc = data.customs?.found
+          ? data.customs.location || shipment.customsLocation
+          : shipment.customsLocation;
+        const nextDeliveryStatus = data.delivery?.found
+          ? data.delivery.statusText || shipment.deliveryStatusText
+          : shipment.deliveryStatusText;
+        const nextStage = data.suggestedStage || shipment.stage;
+        const nextTimeline =
+          data.mergedTimeline.length > 0 ? data.mergedTimeline : shipment.timeline;
+
+        const changed =
+          nextStage !== shipment.stage ||
+          nextCustomsStatus !== shipment.customsStatusText ||
+          nextDeliveryStatus !== shipment.deliveryStatusText ||
+          nextTimeline.length !== shipment.timeline.length;
+
+        try {
+          await updateDoc(doc(db, 'shipments', shipment.id), {
+            stage: nextStage,
+            customsStatusText: nextCustomsStatus,
+            customsLocation: nextCustomsLoc,
+            deliveryStatusText: nextDeliveryStatus,
+            timeline: nextTimeline.slice(0, 30),
+            hasNewUpdate: changed ? true : shipment.hasNewUpdate,
+            lastCheckedAt: data.checkedAt || nowIso,
+            updatedAt: nowIso,
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.UPDATE, `shipments/${shipment.id}`);
+        }
+
+        const firstNotice = data.notices?.[0];
+        if (!silent) {
+          if (changed) {
+            showToast(`"${shipment.title}" 새 통관·배송 업데이트가 반영되었습니다!`, 'success');
+          } else if (data.mode === 'live') {
+            showToast(`"${shipment.title}" 최신 상태 확인 완료 (변동 없음)`, 'info');
+          } else {
+            showToast(
+              firstNotice || '조회 시각이 갱신되었습니다. 설정에서 API 키를 입력하면 실시간 연동됩니다.',
+              'info'
+            );
+          }
+        }
+        return { updated: changed, notice: firstNotice };
+      } catch (err) {
+        if (!silent) {
+          showToast(
+            err instanceof Error ? err.message : '새로고침 중 오류가 발생했습니다.',
+            'error'
+          );
+        }
+        return { updated: false };
+      } finally {
+        setRefreshingIds((prev) => ({ ...prev, [shipment.id]: false }));
+      }
+    },
+    [settings?.sweettrackerApiKey, settings?.unipassApiKey, showToast]
+  );
+
+  const handleRefreshAll = async () => {
+    if (refreshingAll) return;
+    setRefreshingAll(true);
+    try {
+      await checkAppVersion(false);
+      if (shipments.length === 0) {
+        showToast('등록된 배송이 없습니다. 먼저 해외배송을 등록해 주세요.', 'info');
+        return;
+      }
+      const targets = shipments.filter((s) => s.stage !== 'delivered');
+      const listToRefresh = targets.length > 0 ? targets : shipments;
+      const results = await Promise.all(
+        listToRefresh.map((item) => refreshOneShipment(item, true))
+      );
+      const updatedCount = results.filter((r) => r.updated).length;
+      setLastBatchRefresh(new Date().toISOString());
+
+      if (!user) {
+        showToast(
+          `예시 배송 ${listToRefresh.length}건 새로고침 완료 · 로그인하면 내 배송을 실시간 추적할 수 있어요.`,
+          'info'
+        );
+      } else if (updatedCount > 0) {
+        showToast(
+          `${listToRefresh.length}건 확인 완료 · ${updatedCount}건의 통관/배송 상태가 업데이트되었습니다!`,
+          'success'
+        );
+      } else {
+        const notice = results.find((r) => r.notice)?.notice;
+        showToast(
+          notice
+            ? `${listToRefresh.length}건 확인 완료 (${notice})`
+            : `${listToRefresh.length}건 모두 최신 상태입니다.`,
+          'info'
+        );
+      }
+    } finally {
+      setRefreshingAll(false);
+    }
+  };
+
+  const handleSaveSettings = async (values: {
+    unipassApiKey: string;
+    sweettrackerApiKey: string;
+    autoCheckUpdates: boolean;
+  }) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    setSavingSettings(true);
+    try {
+      await setDoc(doc(db, 'userSettings', activeUser.uid), {
+        ownerId: activeUser.uid,
+        unipassApiKey: values.unipassApiKey,
+        sweettrackerApiKey: values.sweettrackerApiKey,
+        autoCheckUpdates: values.autoCheckUpdates,
+        updatedAt: new Date().toISOString(),
+      });
+      setSettingsOpen(false);
+      showToast('API 및 업데이트 설정이 안전하게 저장되었습니다.', 'success');
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `userSettings/${activeUser.uid}`);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleCopy = useCallback(
+    (label: string, value: string) => {
+      if (navigator.clipboard) {
+        void navigator.clipboard.writeText(value);
+      }
+      showToast(`${label}(${value})를 복사했습니다.`, 'success');
+    },
+    [showToast]
+  );
+
+  const counts = useMemo(() => {
+    return {
+      all: shipments.length,
+      overseas: shipments.filter(
+        (s) => s.stage === 'ordered' || s.stage === 'overseas_shipping'
+      ).length,
+      customs: shipments.filter(
+        (s) =>
+          s.stage === 'arrived_korea' ||
+          s.stage === 'customs_inspecting' ||
+          s.stage === 'customs_cleared'
+      ).length,
+      domestic: shipments.filter((s) => s.stage === 'domestic_shipping').length,
+      delivered: shipments.filter((s) => s.stage === 'delivered').length,
+    };
+  }, [shipments]);
+
+  const filteredShipments = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return shipments.filter((item) => {
+      if (activeTab === 'overseas') {
+        if (item.stage !== 'ordered' && item.stage !== 'overseas_shipping') return false;
+      } else if (activeTab === 'customs') {
+        if (
+          item.stage !== 'arrived_korea' &&
+          item.stage !== 'customs_inspecting' &&
+          item.stage !== 'customs_cleared'
+        ) {
+          return false;
+        }
+      } else if (activeTab === 'domestic') {
+        if (item.stage !== 'domestic_shipping') return false;
+      } else if (activeTab === 'delivered') {
+        if (item.stage !== 'delivered') return false;
+      }
+
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.store.toLowerCase().includes(q) ||
+        item.hblNo.toLowerCase().includes(q) ||
+        item.domesticTrackingNo.toLowerCase().includes(q) ||
+        item.customsStatusText.toLowerCase().includes(q) ||
+        item.deliveryStatusText.toLowerCase().includes(q)
+      );
+    });
+  }, [activeTab, searchQuery, shipments]);
+
+  const hasAnyKey = Boolean(
+    settings?.unipassApiKey ||
+      settings?.sweettrackerApiKey ||
+      versionInfo?.hasServerUnipassKey ||
+      versionInfo?.hasServerSweettrackerKey
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-16">
+      {/* App Update Detected Banner */}
+      {hasAppUpdate && (
+        <div className="sticky top-0 z-40 bg-indigo-700 text-white shadow-md">
+          <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium sm:text-sm">
+              <ArrowUpCircle className="h-4 w-4 shrink-0 text-indigo-200" />
+              <span>새 버전이 업데이트되었습니다. 최신 화면을 적용하려면 새로고침하세요.</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleReloadApp}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1 text-xs font-bold text-indigo-700 shadow-xs transition hover:bg-indigo-50"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              지금 새로고침
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-800 to-indigo-700 text-white shadow-sm">
+              <Plane className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold tracking-tight text-slate-900 sm:text-lg">
+                직구패스
+              </h1>
+              <p className="text-[11px] font-medium text-slate-500">
+                해외배송 통관 · 국내택배 트래커
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Primary Global Refresh Button */}
+            <button
+              type="button"
+              onClick={handleRefreshAll}
+              disabled={refreshingAll}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700 disabled:opacity-60 sm:px-3.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshingAll ? 'animate-spin' : ''}`} />
+              <span>{refreshingAll ? '새로고침중' : '전체 새로고침'}</span>
+            </button>
+
+            {/* App Update / Hard Reload Button */}
+            <button
+              type="button"
+              onClick={hasAppUpdate ? handleReloadApp : () => void checkAppVersion(true)}
+              disabled={checkingUpdate}
+              title={hasAppUpdate ? '새 버전으로 새로고침' : '업데이트 확인 및 새로고침'}
+              className={`relative inline-flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
+                hasAppUpdate
+                  ? 'border-indigo-300 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'
+                  : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <RotateCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">
+                {hasAppUpdate ? '업데이트 적용' : '업데이트 확인'}
+              </span>
+              {hasAppUpdate && (
+                <span className="absolute -right-1 -top-1 flex h-2.5 w-2.5">
+                  <span className="animate-pulse-ring absolute inline-flex h-full w-full rounded-full bg-indigo-500" />
+                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-indigo-600" />
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              aria-label="API 및 앱 설정"
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+
+            {authReady && (
+              user ? (
+                <button
+                  type="button"
+                  onClick={() => void signOutUser()}
+                  title={`${user.email || '로그인됨'} (로그아웃)`}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  {user.photoURL ? (
+                    <img
+                      src={user.photoURL}
+                      alt=""
+                      className="h-4 w-4 rounded-full"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : null}
+                  <LogOut className="h-3.5 w-3.5 text-slate-500" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void ensureSignedIn()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Google 로그인</span>
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-4xl space-y-5 px-4 pt-5">
+        {/* Embedded Webview Popup Fallback Banner */}
+        {(showOpenBrowserLink || (!user && isEmbeddedPreview())) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+            <div className="flex items-center gap-2">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
+              <span>
+                미리보기 창에서는 Google 로그인 팝업이 제한될 수 있습니다. 새 브라우저 탭에서 열어 로그인하세요.
+              </span>
+            </div>
+            <a
+              href={getStandaloneUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-700"
+            >
+              Open in Browser to Sign In
+              <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          </div>
+        )}
+
+        {/* Visitor Banner when not signed in */}
+        {authReady && !user && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-gradient-to-r from-blue-50 via-indigo-50/70 to-white px-4 py-3.5">
+            <div>
+              <p className="text-sm font-bold text-slate-900">
+                현재 예시 해외배송 화면을 보고 있습니다
+              </p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Google 로그인 후 내 운송장(HBL)을 등록하면 어느 기기에서나 통관·배송 내역이 동기화됩니다.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void ensureSignedIn()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-slate-800"
+            >
+              <LogIn className="h-3.5 w-3.5" />
+              Google로 시작하기
+            </button>
+          </div>
+        )}
+
+        {/* Summary KPI Filter Cards */}
+        <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          {[
+            {
+              id: 'all' as FilterTab,
+              label: '전체 주문',
+              count: counts.all,
+              icon: PackageCheck,
+              accent: 'text-slate-700',
+            },
+            {
+              id: 'overseas' as FilterTab,
+              label: '해외 이동',
+              count: counts.overseas,
+              icon: Plane,
+              accent: 'text-sky-600',
+            },
+            {
+              id: 'customs' as FilterTab,
+              label: '통관 진행',
+              count: counts.customs,
+              icon: ShieldCheck,
+              accent: 'text-amber-600',
+            },
+            {
+              id: 'domestic' as FilterTab,
+              label: '국내 배송',
+              count: counts.domestic,
+              icon: Truck,
+              accent: 'text-blue-600',
+            },
+            {
+              id: 'delivered' as FilterTab,
+              label: '배송 완료',
+              count: counts.delivered,
+              icon: CheckCircle2,
+              accent: 'text-emerald-600',
+            },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const selected = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex flex-col items-start rounded-2xl border p-3.5 text-left transition ${
+                  selected
+                    ? 'border-blue-600 bg-blue-50/60 shadow-xs ring-2 ring-blue-100'
+                    : 'border-slate-200/80 bg-white hover:border-slate-300'
+                }`}
+              >
+                <div className="flex w-full items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-500">{tab.label}</span>
+                  <Icon className={`h-4 w-4 ${tab.accent}`} />
+                </div>
+                <span className="mt-1.5 text-2xl font-extrabold text-slate-900">{tab.count}</span>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* Search + Add + Refresh Status Toolbar */}
+        <section className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="상품명, 구매처, 운송장(HBL) 번호로 검색..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleReloadApp}
+              title="페이지 전체 새로고침"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              화면 새로고침
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingShipment(null);
+                setModalOpen(true);
+              }}
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white shadow-xs transition hover:bg-slate-800 sm:flex-none"
+            >
+              <PackagePlus className="h-4 w-4" />
+              새 배송 등록
+            </button>
+          </div>
+        </section>
+
+        {/* Sync & API Key Helper Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/80 px-3.5 py-2 text-xs text-slate-600">
+          <div className="flex items-center gap-2">
+            <span
+              className={`h-2 w-2 rounded-full ${hasAnyKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
+            />
+            <span>
+              {hasAnyKey
+                ? '실시간 통관·택배 API 연동 활성화됨'
+                : 'API 키 미설정 상태 — 설정에서 관세청 무료 인증키를 입력하거나 공식 조회 링크를 이용하세요.'}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            {lastBatchRefresh && (
+              <span className="text-[11px] text-slate-500">
+                마지막 전체 조회: {formatRelativeTime(lastBatchRefresh)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="font-semibold text-blue-700 hover:underline"
+            >
+              API 설정
+            </button>
+          </div>
+        </div>
+
+        {/* Shipment List */}
+        {loadingData ? (
+          <div className="space-y-3">
+            {[1, 2].map((n) => (
+              <div
+                key={n}
+                className="h-44 animate-pulse rounded-2xl border border-slate-200 bg-white p-5"
+              />
+            ))}
+          </div>
+        ) : filteredShipments.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+            <Plane className="mx-auto h-10 w-10 text-slate-300" />
+            <h3 className="mt-3 text-base font-bold text-slate-800">
+              {shipments.length === 0
+                ? '아직 등록된 해외배송이 없습니다'
+                : '조건에 맞는 배송 내역이 없습니다'}
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              {shipments.length === 0
+                ? '해외 직구 운송장(HBL) 번호를 등록해 통관 진행 상황과 국내 배송을 한눈에 추적해 보세요.'
+                : '검색어나 상단 상태 필터를 변경해 보세요.'}
+            </p>
+            {shipments.length === 0 && (
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingShipment(null);
+                    setModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700"
+                >
+                  <PackagePlus className="h-4 w-4" />
+                  첫 배송 등록하기
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleImportSamples()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Sparkles className="h-4 w-4 text-amber-500" />
+                  예시 배송 3건 불러오기
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <section className="space-y-3.5">
+            {filteredShipments.map((shipment) => (
+              <ShipmentCard
+                key={shipment.id}
+                shipment={shipment}
+                isRefreshing={Boolean(refreshingIds[shipment.id])}
+                onRefresh={(item) => void refreshOneShipment(item, false)}
+                onEdit={(item) => {
+                  setEditingShipment(item);
+                  setModalOpen(true);
+                }}
+                onDelete={(item) => void handleDeleteShipment(item)}
+                onAcknowledgeUpdate={(item) => void handleAcknowledgeUpdate(item)}
+                onCopy={handleCopy}
+              />
+            ))}
+          </section>
+        )}
+      </main>
+
+      {/* Add / Edit Shipment Modal */}
+      <ShipmentModal
+        open={modalOpen}
+        editing={editingShipment}
+        saving={savingShipment}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingShipment(null);
+        }}
+        onSubmit={handleSaveShipment}
+      />
+
+      {/* Settings & App Update Modal */}
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        versionInfo={versionInfo}
+        hasAppUpdate={hasAppUpdate}
+        saving={savingSettings}
+        checkingUpdate={checkingUpdate}
+        onClose={() => setSettingsOpen(false)}
+        onSave={handleSaveSettings}
+        onCheckAppUpdate={() => checkAppVersion(true)}
+        onReloadApp={handleReloadApp}
+      />
+
+      {/* Floating Toast */}
+      {toast && (
+        <div
+          role="status"
+          className={`fixed bottom-5 left-1/2 z-50 flex max-w-md -translate-x-1/2 items-center gap-2 rounded-2xl px-4 py-3 text-xs font-semibold text-white shadow-xl sm:text-sm ${
+            toast.type === 'error'
+              ? 'bg-red-600'
+              : toast.type === 'success'
+                ? 'bg-slate-900'
+                : 'bg-slate-800'
+          }`}
+        >
+          <span>{toast.text}</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

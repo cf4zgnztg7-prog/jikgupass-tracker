@@ -1,0 +1,17 @@
+.git/
+.gitignore
+.env
+.env.*
+.android/
+.gradle/
+.gemini/
+.cache/
+.config/
+.local/
+.npm/
+.bun/
+.bash_logout
+.bashrc
+.profile
+upload/
+README.md
