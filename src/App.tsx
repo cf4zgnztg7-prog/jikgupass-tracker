@@ -17,6 +17,9 @@ import {
   Camera,
   CheckCircle2,
   ExternalLink,
+  Eye,
+  EyeOff,
+  Lock,
   LogIn,
   LogOut,
   PackageCheck,
@@ -80,6 +83,7 @@ export function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [revealCustomsCode, setRevealCustomsCode] = useState(false);
 
   const [refreshingAll, setRefreshingAll] = useState(false);
   const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>({});
@@ -1050,20 +1054,39 @@ export function App() {
               className={`h-2 w-2 rounded-full ${hasAnyKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
             />
             {settings?.unipassApiKey && /^P\d{12}$/i.test(settings.unipassApiKey.trim()) ? (
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopy('관세청 통관부호', settings.unipassApiKey.trim().toUpperCase())
-                }
-                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
-              >
-                관세청 통관부호: {settings.unipassApiKey.trim().toUpperCase()} (복사)
-              </button>
+              <div className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
+                <Lock className="h-3 w-3 text-emerald-600" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const realCode = settings.unipassApiKey.trim().toUpperCase();
+                    if (navigator.clipboard) {
+                      void navigator.clipboard.writeText(realCode);
+                    }
+                    showToast('관세청 통관부호(비공개)를 클립보드에 복사했습니다.', 'success');
+                  }}
+                  title="클릭하여 통관부호 복사 (타인 비공개)"
+                  className="font-mono hover:underline"
+                >
+                  {revealCustomsCode
+                    ? settings.unipassApiKey.trim().toUpperCase()
+                    : `${settings.unipassApiKey.trim().toUpperCase().slice(0, 5)}****${settings.unipassApiKey.trim().toUpperCase().slice(-4)}`}
+                  {' (복사)'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRevealCustomsCode((v) => !v)}
+                  aria-label={revealCustomsCode ? '통관부호 숨기기' : '통관부호 보기'}
+                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  {revealCustomsCode ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                </button>
+              </div>
             ) : (
               <span>
                 {hasAnyKey
                   ? '관세청 통관조회 연동 활성화됨'
-                  : '관세청 통관부호(P번호)를 설정에 등록하면 원클릭 복사·조회가 가능합니다.'}
+                  : '관세청 통관부호(P번호)는 본인 계정에만 비공개로 저장됩니다.'}
               </span>
             )}
             {(settings?.autoCheckUpdates ?? true) && (

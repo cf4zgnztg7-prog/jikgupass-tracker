@@ -1,5 +1,16 @@
 import { useEffect, useState } from 'react';
-import { CalendarClock, Check, Copy, ExternalLink, KeyRound, RefreshCw, X } from 'lucide-react';
+import {
+  CalendarClock,
+  Check,
+  Copy,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import type { UserSettings, VersionInfo } from '../types';
 
 interface SettingsModalProps {
@@ -36,6 +47,7 @@ export function SettingsModal({
   onReloadApp,
 }: SettingsModalProps) {
   const [customsCode, setCustomsCode] = useState('');
+  const [showCustomsCode, setShowCustomsCode] = useState(false);
   const [sweettrackerApiKey, setSweettrackerApiKey] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -43,6 +55,7 @@ export function SettingsModal({
   useEffect(() => {
     if (!open) return;
     setCustomsCode(settings?.unipassApiKey || '');
+    setShowCustomsCode(false);
     setSweettrackerApiKey(settings?.sweettrackerApiKey || '');
     setAutoCheckUpdates(settings?.autoCheckUpdates ?? true);
   }, [open, settings]);
@@ -92,10 +105,16 @@ export function SettingsModal({
         <form onSubmit={handleSubmit} className="space-y-5 p-5">
           {/* Korea Customs Personal Customs Clearance Code */}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-sm font-bold text-indigo-950">
-                관세청 개인통관고유부호 (P번호)
-              </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <label className="text-sm font-bold text-indigo-950">
+                  관세청 개인통관고유부호 (P번호)
+                </label>
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  <Lock className="h-2.5 w-2.5" />
+                  나만 보기
+                </span>
+              </div>
               <a
                 href="https://unipass.customs.go.kr/csp/persIndex.do"
                 target="_blank"
@@ -107,17 +126,27 @@ export function SettingsModal({
               </a>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              <strong>P로 시작하는 13자리 관세청 개인통관고유부호</strong>를 저장해 두면 메인 화면에서 원클릭으로 복사해 데일리샷 주문이나 관세청 통관 조회에 바로 사용할 수 있습니다. (관세청 오픈API 인증키를 입력하면 실시간 자동 조회도 지원됩니다.)
+              내 Google 계정에만 비공개로 저장되며 <strong>다른 사용자나 GitHub에는 절대 공개되지 않습니다</strong>. 기본으로 가림(마스킹) 처리되며 필요할 때만 눌러서 확인하거나 복사할 수 있습니다.
             </p>
-            <div className="mt-2.5 flex items-center gap-2">
-              <input
-                type="text"
-                maxLength={160}
-                value={customsCode}
-                onChange={(e) => setCustomsCode(e.target.value)}
-                placeholder="예: P123456789012"
-                className="flex-1 rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-              />
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <input
+                  type={showCustomsCode ? 'text' : 'password'}
+                  maxLength={160}
+                  value={customsCode}
+                  onChange={(e) => setCustomsCode(e.target.value)}
+                  placeholder="예: P123456789012"
+                  className="w-full rounded-xl border border-indigo-200 bg-white py-2.5 pl-3.5 pr-10 font-mono text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCustomsCode((v) => !v)}
+                  aria-label={showCustomsCode ? '통관부호 숨기기' : '통관부호 보기'}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                >
+                  {showCustomsCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {customsCode.trim() && (
                 <button
                   type="button"
@@ -131,7 +160,7 @@ export function SettingsModal({
             </div>
             {isPersonalCustomsCode && (
               <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
-                ✓ 올바른 관세청 개인통관고유부호 형식(P + 숫자 12자리)입니다.
+                ✓ 본인 전용 비공개 개인통관고유부호 형식(P + 숫자 12자리)으로 확인되었습니다.
               </p>
             )}
           </div>

@@ -341,7 +341,7 @@ export function BatchCaptureModal({
                   바로 붙여넣기 지원
                 </p>
                 <p className="mt-1 text-[11px] text-indigo-600">
-                  데일리샷 위스키 주문내역 · 관세청 알림톡 · 완료/진행중 상태 자동 구분
+                  데일리샷 앱 → 마이페이지 → 주문내역 화면을 캡처해 올리면 완료/진행중 그대로 한 번에 저장됩니다
                 </p>
               </div>
 
