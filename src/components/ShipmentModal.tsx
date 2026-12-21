@@ -164,7 +164,7 @@ export function ShipmentModal({
           <div className="grid grid-cols-3 gap-3">
             <div className="col-span-2">
               <label className="mb-1 block text-xs font-bold text-slate-700">
-                해외 운송장 / HBL 번호 (관세청 조회용)
+                운송장 번호 (관세청 통관조회용)
               </label>
               <input
                 type="text"

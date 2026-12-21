@@ -90,6 +90,35 @@ export function App() {
   const [hasAppUpdate, setHasAppUpdate] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
 
+  const MONDAY_SYNC_STORAGE_KEY = 'jikgupass_last_monday_sync_kst';
+  const [lastMondaySync, setLastMondaySync] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(MONDAY_SYNC_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+
+  const mondaySchedule = useMemo(() => {
+    // Compute current date & weekday in Korea Standard Time (UTC+9)
+    const nowKst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    const dayOfWeek = nowKst.getUTCDay(); // 0=Sun, 1=Mon, ...
+    const daysSinceMonday = (dayOfWeek + 6) % 7;
+    const currentMonday = new Date(nowKst.getTime() - daysSinceMonday * 86_400_000);
+    const nextMonday = new Date(
+      currentMonday.getTime() + (dayOfWeek === 1 ? 7 : 7) * 86_400_000
+    );
+    const fmt = (d: Date) =>
+      `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(
+        d.getUTCDate()
+      ).padStart(2, '0')}`;
+    return {
+      isMonday: dayOfWeek === 1,
+      currentMondayKey: fmt(currentMonday),
+      nextMondayLabel: `${fmt(nextMonday)} (월) 오전`,
+    };
+  }, []);
+
   const [toast, setToast] = useState<{ type: 'info' | 'success' | 'error'; text: string } | null>(
     null
   );
@@ -103,29 +132,37 @@ export function App() {
 
   // Poll /api/version to detect newly deployed app updates
   const checkAppVersion = useCallback(
-    async (manual = false) => {
+    async (manual = false, autoReloadOnUpdate = false) => {
       if (manual) setCheckingUpdate(true);
       try {
         const res = await fetch(`/api/version?t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) return;
+        if (!res.ok) return false;
         const data = (await res.json()) as VersionInfo;
         setVersionInfo(data);
         if (!initialBuildIdRef.current) {
           initialBuildIdRef.current = data.buildId;
         } else if (data.buildId !== initialBuildIdRef.current) {
           setHasAppUpdate(true);
+          if (autoReloadOnUpdate) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('r', String(Date.now()));
+            window.location.replace(url.toString());
+            return true;
+          }
           if (manual) {
             showToast('새 버전이 감지되었습니다! 새로고침 버튼을 눌러 업데이트하세요.', 'success');
           }
-          return;
+          return true;
         }
         if (manual) {
           showToast(`최신 버전(v${data.version})을 사용 중입니다.`, 'info');
         }
+        return false;
       } catch {
         if (manual) {
           showToast('업데이트 확인 중 일시적인 오류가 발생했습니다.', 'error');
         }
+        return false;
       } finally {
         if (manual) setCheckingUpdate(false);
       }
@@ -134,16 +171,33 @@ export function App() {
   );
 
   useEffect(() => {
-    void checkAppVersion(false);
+    const autoEnabled = settings?.autoCheckUpdates ?? true;
+    const isNewMondayWeek =
+      autoEnabled &&
+      mondaySchedule.isMonday &&
+      lastMondaySync !== mondaySchedule.currentMondayKey;
+
+    void checkAppVersion(false, isNewMondayWeek);
+
+    if (isNewMondayWeek) {
+      try {
+        window.localStorage.setItem(MONDAY_SYNC_STORAGE_KEY, mondaySchedule.currentMondayKey);
+      } catch {
+        // Ignore storage errors in private browsing
+      }
+      setLastMondaySync(mondaySchedule.currentMondayKey);
+      showToast('매주 월요일 정기 업데이트 확인을 완료했습니다.', 'info');
+    }
+
     const interval = window.setInterval(() => {
       if (settings?.autoCheckUpdates ?? true) {
-        void checkAppVersion(false);
+        void checkAppVersion(false, false);
       }
     }, 120_000);
 
     const onFocus = () => {
       if (settings?.autoCheckUpdates ?? true) {
-        void checkAppVersion(false);
+        void checkAppVersion(false, false);
       }
     };
     window.addEventListener('focus', onFocus);
@@ -151,7 +205,14 @@ export function App() {
       window.clearInterval(interval);
       window.removeEventListener('focus', onFocus);
     };
-  }, [checkAppVersion, settings?.autoCheckUpdates]);
+  }, [
+    checkAppVersion,
+    lastMondaySync,
+    mondaySchedule.currentMondayKey,
+    mondaySchedule.isMonday,
+    settings?.autoCheckUpdates,
+    showToast,
+  ]);
 
   // Auth + scoped Firestore listeners
   useEffect(() => {
@@ -364,11 +425,17 @@ export function App() {
       await Promise.all(
         items.map((item) => {
           const cleanTitle = item.title.trim().slice(0, 120);
-          const cleanStore = (item.store || '해외직구').trim().slice(0, 80);
+          const cleanStore = (item.store || '데일리샷').trim().slice(0, 80);
           const cleanHbl = item.hblNo.replace(/\s+/g, '').slice(0, 64);
           const cleanDomestic = item.domesticTrackingNo.replace(/\s+/g, '').slice(0, 64);
           const cleanYear = /^\d{4}$/.test(item.blYear) ? item.blYear : fallbackYear;
           const cleanCarrier = validCarriers.has(item.carrierCode) ? item.carrierCode : 'cj';
+          const isCompleted = item.stage === 'delivered';
+          const capturedLabel = item.capturedStatusText
+            ? `캡처 인식: ${item.capturedStatusText}`
+            : isCompleted
+              ? '캡처에서 배송 완료 확인'
+              : '캡처 진행상황 그대로 등록';
 
           return addDoc(collection(db, 'shipments'), {
             ownerId: activeUser.uid,
@@ -379,19 +446,23 @@ export function App() {
             carrierCode: cleanCarrier,
             domesticTrackingNo: cleanDomestic,
             stage: item.stage,
-            customsStatusText: (item.customsStatusText || '통관 정보 대기중').slice(0, 200),
+            customsStatusText: (
+              item.customsStatusText || (isCompleted ? '정상 통관 완료' : '통관 정보 대기중')
+            ).slice(0, 200),
             customsLocation: '',
-            deliveryStatusText: (item.deliveryStatusText || '국내 택배 인계 대기중').slice(0, 200),
+            deliveryStatusText: (
+              item.deliveryStatusText || (isCompleted ? '배송 완료' : '국내 택배 인계 대기중')
+            ).slice(0, 200),
             memo: (item.memo || '').slice(0, 500),
             timeline: [
               {
                 time: nowIso.slice(0, 16).replace('T', ' '),
                 location: cleanStore,
-                status: '캡처 일괄 등록 완료',
-                source: 'manual',
+                status: capturedLabel.slice(0, 200),
+                source: isCompleted ? 'delivery' : 'manual',
               },
             ],
-            hasNewUpdate: true,
+            hasNewUpdate: !isCompleted,
             lastCheckedAt: nowIso,
             createdAt: nowIso,
             updatedAt: nowIso,
@@ -972,17 +1043,34 @@ export function App() {
           </div>
         </section>
 
-        {/* Sync & API Key Helper Strip */}
+        {/* Customs Code & Weekly Monday Update Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-100/80 px-3.5 py-2 text-xs text-slate-600">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span
               className={`h-2 w-2 rounded-full ${hasAnyKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
             />
-            <span>
-              {hasAnyKey
-                ? '실시간 통관·택배 API 연동 활성화됨'
-                : 'API 키 미설정 상태 — 설정에서 관세청 무료 인증키를 입력하거나 공식 조회 링크를 이용하세요.'}
-            </span>
+            {settings?.unipassApiKey && /^P\d{12}$/i.test(settings.unipassApiKey.trim()) ? (
+              <button
+                type="button"
+                onClick={() =>
+                  handleCopy('관세청 통관부호', settings.unipassApiKey.trim().toUpperCase())
+                }
+                className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 font-mono text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-50"
+              >
+                관세청 통관부호: {settings.unipassApiKey.trim().toUpperCase()} (복사)
+              </button>
+            ) : (
+              <span>
+                {hasAnyKey
+                  ? '관세청 통관조회 연동 활성화됨'
+                  : '관세청 통관부호(P번호)를 설정에 등록하면 원클릭 복사·조회가 가능합니다.'}
+              </span>
+            )}
+            {(settings?.autoCheckUpdates ?? true) && (
+              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-100">
+                매주 월요일 자동 업데이트
+              </span>
+            )}
           </div>
           <div className="flex items-center gap-3">
             {lastBatchRefresh && (
@@ -995,7 +1083,7 @@ export function App() {
               onClick={() => setSettingsOpen(true)}
               className="font-semibold text-blue-700 hover:underline"
             >
-              API 설정
+              통관부호·설정
             </button>
           </div>
         </div>
@@ -1020,7 +1108,7 @@ export function App() {
             </h3>
             <p className="mt-1 text-xs text-slate-500">
               {shipments.length === 0
-                ? '해외 직구 운송장(HBL) 번호를 등록해 통관 진행 상황과 국내 배송을 한눈에 추적해 보세요.'
+                ? '데일리샷 위스키 주문내역을 캡처하거나 운송장 번호를 등록해 통관·택배사 인계 상태를 추적해 보세요.'
                 : '검색어나 상단 상태 필터를 변경해 보세요.'}
             </p>
             {shipments.length === 0 && (
@@ -1104,9 +1192,13 @@ export function App() {
         hasAppUpdate={hasAppUpdate}
         saving={savingSettings}
         checkingUpdate={checkingUpdate}
+        lastMondaySync={lastMondaySync}
+        nextMondayLabel={mondaySchedule.nextMondayLabel}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
-        onCheckAppUpdate={() => checkAppVersion(true)}
+        onCheckAppUpdate={async () => {
+          await checkAppVersion(true, false);
+        }}
         onReloadApp={handleReloadApp}
       />
 

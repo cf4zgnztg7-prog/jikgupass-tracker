@@ -308,7 +308,9 @@ app.post('/api/track/lookup', verifyCaller, async (req, res) => {
     sweettrackerApiKey = '',
   } = req.body || {};
 
-  const effectiveUnipassKey = String(unipassApiKey || process.env.UNIPASS_API_KEY || '').trim();
+  const rawCustomsKey = String(unipassApiKey || process.env.UNIPASS_API_KEY || '').trim();
+  const isPersonalCustomsCode = /^P\d{12}$/i.test(rawCustomsKey);
+  const effectiveUnipassKey = isPersonalCustomsCode ? '' : rawCustomsKey;
   const effectiveSweetKey = String(
     sweettrackerApiKey || process.env.SWEETTRACKER_API_KEY || ''
   ).trim();
@@ -326,8 +328,14 @@ app.post('/api/track/lookup', verifyCaller, async (req, res) => {
         `관세청 조회 실패: ${err instanceof Error ? err.message : '일시적 네트워크 오류'}`
       );
     }
+  } else if (hblNo && isPersonalCustomsCode) {
+    notices.push(
+      '관세청 통관부호가 등록되어 있습니다. 카드의 [관세청 조회] 버튼으로 실시간 통관 상태를 바로 확인하세요.'
+    );
   } else if (hblNo && !effectiveUnipassKey) {
-    notices.push('관세청 UNI-PASS API 키가 설정되지 않았습니다. 설정에서 무료 인증키를 입력하면 실시간 통관 조회가 가능합니다.');
+    notices.push(
+      '설정에서 관세청 통관부호(P번호)를 등록하거나 카드의 [관세청 조회] 버튼으로 바로 확인할 수 있습니다.'
+    );
   }
 
   if (domesticTrackingNo && effectiveSweetKey) {

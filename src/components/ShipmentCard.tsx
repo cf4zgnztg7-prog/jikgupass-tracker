@@ -95,7 +95,13 @@ export function ShipmentCard({
                 <span className={`h-1.5 w-1.5 rounded-full ${stageMeta.dotClass}`} />
                 {stageMeta.label}
               </span>
-              {shipment.hasNewUpdate && (
+              {shipment.stage === 'delivered' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-xs font-bold text-white shadow-xs">
+                  <CheckCircle2 className="h-3 w-3" />
+                  완료
+                </span>
+              )}
+              {shipment.hasNewUpdate && shipment.stage !== 'delivered' && (
                 <button
                   type="button"
                   onClick={() => onAcknowledgeUpdate(shipment)}
@@ -233,7 +239,7 @@ export function ShipmentCard({
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline"
                 >
-                  UNI-PASS
+                  관세청 조회
                   <ExternalLink className="h-3 w-3" />
                 </a>
               )}

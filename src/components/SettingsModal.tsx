@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ExternalLink, KeyRound, RefreshCw, X } from 'lucide-react';
+import { CalendarClock, Check, Copy, ExternalLink, KeyRound, RefreshCw, X } from 'lucide-react';
 import type { UserSettings, VersionInfo } from '../types';
 
 interface SettingsModalProps {
@@ -9,6 +9,8 @@ interface SettingsModalProps {
   hasAppUpdate: boolean;
   saving: boolean;
   checkingUpdate: boolean;
+  lastMondaySync: string;
+  nextMondayLabel: string;
   onClose: () => void;
   onSave: (values: {
     unipassApiKey: string;
@@ -26,28 +28,44 @@ export function SettingsModal({
   hasAppUpdate,
   saving,
   checkingUpdate,
+  lastMondaySync,
+  nextMondayLabel,
   onClose,
   onSave,
   onCheckAppUpdate,
   onReloadApp,
 }: SettingsModalProps) {
-  const [unipassApiKey, setUnipassApiKey] = useState('');
+  const [customsCode, setCustomsCode] = useState('');
   const [sweettrackerApiKey, setSweettrackerApiKey] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setUnipassApiKey(settings?.unipassApiKey || '');
+    setCustomsCode(settings?.unipassApiKey || '');
     setSweettrackerApiKey(settings?.sweettrackerApiKey || '');
     setAutoCheckUpdates(settings?.autoCheckUpdates ?? true);
   }, [open, settings]);
 
   if (!open) return null;
 
+  const isPersonalCustomsCode = /^P\d{12}$/i.test(customsCode.trim());
+
+  const handleCopyCode = () => {
+    if (!customsCode.trim()) return;
+    if (navigator.clipboard) {
+      void navigator.clipboard.writeText(customsCode.trim().toUpperCase());
+    }
+    setCopiedCode(true);
+    window.setTimeout(() => setCopiedCode(false), 1500);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleaned = customsCode.trim();
+    const normalizedCustoms = /^p\d{12}$/i.test(cleaned) ? cleaned.toUpperCase() : cleaned;
     await onSave({
-      unipassApiKey: unipassApiKey.trim().slice(0, 160),
+      unipassApiKey: normalizedCustoms.slice(0, 160),
       sweettrackerApiKey: sweettrackerApiKey.trim().slice(0, 160),
       autoCheckUpdates,
     });
@@ -59,7 +77,7 @@ export function SettingsModal({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-5 w-5 text-blue-600" />
-            <h2 className="text-lg font-bold text-slate-900">통관·배송 API 및 업데이트 설정</h2>
+            <h2 className="text-lg font-bold text-slate-900">관세청 통관부호 및 업데이트 설정</h2>
           </div>
           <button
             type="button"
@@ -72,44 +90,57 @@ export function SettingsModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-5">
-          {/* UNI-PASS Key */}
+          {/* Korea Customs Personal Customs Clearance Code */}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
             <div className="flex items-center justify-between gap-2">
               <label className="text-sm font-bold text-indigo-950">
-                관세청 UNI-PASS Open API 인증키
+                관세청 개인통관고유부호 (P번호)
               </label>
               <a
-                href="https://unipass.customs.go.kr/csp/index.do"
+                href="https://unipass.customs.go.kr/csp/persIndex.do"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline"
               >
-                무료 발급 안내
+                통관부호 조회·발급
                 <ExternalLink className="h-3 w-3" />
               </a>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              관세청 유니패스 &gt; 정보조회 &gt; 오픈API 서비스에서 <strong>화물통관진행정보 조회</strong> 무료 인증키를 발급받아 입력하면, 새로고침 버튼으로 실시간 통관 이력을 자동 불러옵니다.
+              <strong>P로 시작하는 13자리 관세청 개인통관고유부호</strong>를 저장해 두면 메인 화면에서 원클릭으로 복사해 데일리샷 주문이나 관세청 통관 조회에 바로 사용할 수 있습니다. (관세청 오픈API 인증키를 입력하면 실시간 자동 조회도 지원됩니다.)
             </p>
-            <input
-              type="password"
-              maxLength={160}
-              value={unipassApiKey}
-              onChange={(e) => setUnipassApiKey(e.target.value)}
-              placeholder={
-                versionInfo?.hasServerUnipassKey
-                  ? '서버 기본 키가 설정됨 (개인 키로 덮어쓰기 가능)'
-                  : 'UNI-PASS 인증키 입력 (선택)'
-              }
-              className="mt-2.5 w-full rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-            />
+            <div className="mt-2.5 flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={160}
+                value={customsCode}
+                onChange={(e) => setCustomsCode(e.target.value)}
+                placeholder="예: P123456789012"
+                className="flex-1 rounded-xl border border-indigo-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+              />
+              {customsCode.trim() && (
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="inline-flex items-center gap-1 rounded-xl border border-indigo-200 bg-white px-3 py-2.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  {copiedCode ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  {copiedCode ? '복사됨' : '복사'}
+                </button>
+              )}
+            </div>
+            {isPersonalCustomsCode && (
+              <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
+                ✓ 올바른 관세청 개인통관고유부호 형식(P + 숫자 12자리)입니다.
+              </p>
+            )}
           </div>
 
-          {/* SweetTracker Key */}
+          {/* Domestic Carrier Auto-Track Key */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="flex items-center justify-between gap-2">
               <label className="text-sm font-bold text-slate-900">
-                국내 택배 자동조회 API 키 (스마트택배)
+                국내 택배 자동조회 키 (선택)
               </label>
               <a
                 href="https://tracking.sweettracker.co.kr/"
@@ -117,12 +148,12 @@ export function SettingsModal({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
               >
-                키 발급
+                발급 안내
                 <ExternalLink className="h-3 w-3" />
               </a>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              선택 사항입니다. 키를 입력하지 않아도 각 배송 카드의 <strong>택배조회</strong> 링크로 CJ대한통운·우체국·한진·롯데·로젠 공식 페이지에서 즉시 확인할 수 있습니다.
+              입력하지 않아도 각 카드의 <strong>택배조회</strong> 버튼으로 CJ대한통운·우체국·한진·롯데·로젠 공식 배송 화면을 바로 열 수 있습니다.
             </p>
             <input
               type="password"
@@ -138,28 +169,42 @@ export function SettingsModal({
             />
           </div>
 
-          {/* App Update & Refresh Controls */}
+          {/* Weekly Monday Auto-Update & Refresh Controls */}
           <div className="rounded-xl border border-slate-200 p-4">
             <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold text-slate-900">앱 업데이트 자동 감지</p>
-                <p className="text-xs text-slate-500">
-                  새 버전이 배포되면 상단에 새로고침 안내 버튼을 띄웁니다.
-                </p>
+              <div className="flex items-start gap-2.5">
+                <CalendarClock className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900">
+                    매주 월요일 자동 업데이트 (주 1회)
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    매주 월요일(한국시간 기준)에 새 업데이트가 있으면 자동으로 새로고침하고 진행 중인 배송 목록을 최신 상태로 갱신합니다.
+                  </p>
+                </div>
               </div>
               <input
                 type="checkbox"
                 checked={autoCheckUpdates}
                 onChange={(e) => setAutoCheckUpdates(e.target.checked)}
-                className="h-5 w-5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                className="h-5 w-5 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
+            </div>
+
+            <div className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
+              <div>다음 정기 업데이트 예정: <strong className="text-slate-800">{nextMondayLabel}</strong></div>
+              {lastMondaySync && (
+                <div className="mt-0.5">
+                  마지막 월요일 자동 갱신: <strong className="text-slate-800">{lastMondaySync}</strong>
+                </div>
+              )}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
               <div className="text-xs text-slate-500">
                 현재 버전:{' '}
                 <span className="font-mono font-semibold text-slate-700">
-                  v{versionInfo?.version || '1.0.0'}
+                  v{versionInfo?.version || '1.3.0'}
                 </span>
                 {hasAppUpdate && (
                   <span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 font-semibold text-blue-700">
@@ -175,7 +220,7 @@ export function SettingsModal({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
-                  업데이트 확인
+                  지금 확인
                 </button>
                 <button
                   type="button"

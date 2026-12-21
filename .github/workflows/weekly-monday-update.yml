@@ -1,0 +1,29 @@
+name: Weekly Monday Update Check
+
+on:
+  schedule:
+    # 매주 월요일 오전 9:00 KST (UTC 00:00 Monday)
+    - cron: '0 0 * * 1'
+  workflow_dispatch:
+
+jobs:
+  weekly-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Check build and syntax
+        run: npm run check && npm run build
+
+      - name: Check outdated packages
+        run: npm outdated || true

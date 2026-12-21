@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   ClipboardPaste,
@@ -13,7 +14,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { CARRIERS, STAGES, type ShipmentStage } from '../types';
+import { CARRIERS, STAGE_MAP, STAGES, type ShipmentStage } from '../types';
 import {
   parseOrdersFromText,
   preprocessImageForOcr,
@@ -224,6 +225,7 @@ export function BatchCaptureModal({
         carrierCode: 'cj',
         domesticTrackingNo: '',
         stage: 'overseas_shipping',
+        capturedStatusText: '',
         customsStatusText: '통관 정보 대기중',
         deliveryStatusText: '국내 택배 인계 대기중',
         memo: '',
@@ -241,6 +243,8 @@ export function BatchCaptureModal({
 
   const selectedItems = drafts.filter((d) => d.selected && d.title.trim());
   const allSelected = drafts.length > 0 && drafts.every((d) => d.selected);
+  const completedDraftCount = drafts.filter((d) => d.stage === 'delivered').length;
+  const inProgressDraftCount = drafts.length - completedDraftCount;
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/55 p-0 backdrop-blur-xs sm:items-center sm:p-4">
@@ -256,7 +260,7 @@ export function BatchCaptureModal({
                 캡처 · 텍스트로 한번에 등록
               </h2>
               <p className="text-[11px] text-slate-500">
-                주문내역·택배 알림 캡처를 올리면 여러 건을 자동 추출해 한 번에 저장합니다
+                캡처 속 진행상황(완료·통관중·배송중 등)을 그대로 유지해 한 번에 저장합니다
               </p>
             </div>
           </div>
@@ -337,7 +341,7 @@ export function BatchCaptureModal({
                   바로 붙여넣기 지원
                 </p>
                 <p className="mt-1 text-[11px] text-indigo-600">
-                  데일리샷 위스키 주문내역 · 관세청 알림톡 · 택배 문자 · 다크모드 캡처 자동 보정
+                  데일리샷 위스키 주문내역 · 관세청 알림톡 · 완료/진행중 상태 자동 구분
                 </p>
               </div>
 
@@ -399,7 +403,7 @@ export function BatchCaptureModal({
                 rows={5}
                 value={pasteInput}
                 onChange={(e) => setPasteInput(e.target.value)}
-                placeholder={`예시:\n[데일리샷] 글렌알라키 15년 700ml\nCJ대한통운 운송장번호 560891234567 수입신고수리\n\n[데일리샷] 와일드터키 레어브리드 750ml\n우체국택배 609412883210 국내배송중`}
+                placeholder={`예시:\n[데일리샷] 글렌알라키 15년 700ml\nCJ대한통운 운송장번호 560891234567 수입신고수리\n\n[데일리샷] 히비키 하모니 700ml\n우체국택배 609412883210 배송완료`}
                 className="w-full rounded-xl border border-slate-200 p-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
               />
               <button
@@ -409,7 +413,7 @@ export function BatchCaptureModal({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700 disabled:opacity-50"
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                텍스트에서 주문·운송장 자동 추출
+                텍스트에서 주문·진행상황 자동 추출
               </button>
             </div>
           )}
@@ -423,21 +427,29 @@ export function BatchCaptureModal({
 
           {/* Extracted Orders Editable Checklist */}
           <div className="space-y-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-bold text-slate-900">
                   추출된 배송 목록 ({drafts.length}건)
                 </h3>
                 {drafts.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDrafts((prev) => prev.map((d) => ({ ...d, selected: !allSelected })))
-                    }
-                    className="text-xs font-semibold text-indigo-600 hover:underline"
-                  >
-                    {allSelected ? '전체 해제' : '전체 선택'}
-                  </button>
+                  <>
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                      완료 {completedDraftCount}건
+                    </span>
+                    <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-700">
+                      진행중 {inProgressDraftCount}건
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDrafts((prev) => prev.map((d) => ({ ...d, selected: !allSelected })))
+                      }
+                      className="text-xs font-semibold text-indigo-600 hover:underline"
+                    >
+                      {allSelected ? '전체 해제' : '전체 선택'}
+                    </button>
+                  </>
                 )}
               </div>
               <button
@@ -452,108 +464,140 @@ export function BatchCaptureModal({
 
             {drafts.length === 0 ? (
               <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-xs text-slate-500">
-                캡처 이미지를 올리거나 알림톡 텍스트를 붙여넣으면 여기에 인식된 주문 목록이 표시됩니다.
+                캡처 이미지를 올리거나 알림톡 텍스트를 붙여넣으면 여기에 인식된 주문 목록과 진행상황이 표시됩니다.
               </div>
             ) : (
               <div className="space-y-2.5">
-                {drafts.map((item) => (
-                  <div
-                    key={item.tempId}
-                    className={`rounded-xl border p-3 transition ${
-                      item.selected
-                        ? 'border-indigo-200 bg-white shadow-xs'
-                        : 'border-slate-200 bg-slate-50 opacity-60'
-                    }`}
-                  >
-                    <div className="flex items-start gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => updateDraft(item.tempId, { selected: !item.selected })}
-                        aria-label="선택 토글"
-                        className={`mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
-                          item.selected
-                            ? 'border-indigo-600 bg-indigo-600 text-white'
-                            : 'border-slate-300 bg-white'
-                        }`}
-                      >
-                        {item.selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
-                      </button>
-
-                      <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
-                        <input
-                          type="text"
-                          maxLength={120}
-                          value={item.title}
-                          onChange={(e) => updateDraft(item.tempId, { title: e.target.value })}
-                          placeholder="상품명 (필수)"
-                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500 sm:col-span-2"
-                        />
-                        <input
-                          type="text"
-                          maxLength={64}
-                          value={item.hblNo}
-                          onChange={(e) =>
-                            updateDraft(item.tempId, {
-                              hblNo: e.target.value.replace(/\s+/g, ''),
-                              domesticTrackingNo: /^\d{10,15}$/.test(
-                                e.target.value.replace(/\s+/g, '')
-                              )
-                                ? e.target.value.replace(/\s+/g, '')
-                                : item.domesticTrackingNo,
-                            })
-                          }
-                          placeholder="운송장 / HBL 번호"
-                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
-                        />
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={item.store}
-                          onChange={(e) => updateDraft(item.tempId, { store: e.target.value })}
-                          placeholder="구매처 (알리, 아마존 등)"
-                          className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-indigo-500"
-                        />
-                        <select
-                          value={item.carrierCode}
-                          onChange={(e) =>
-                            updateDraft(item.tempId, { carrierCode: e.target.value })
-                          }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500"
-                        >
-                          {CARRIERS.map((c) => (
-                            <option key={c.code} value={c.code}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                        <select
-                          value={item.stage}
-                          onChange={(e) =>
-                            updateDraft(item.tempId, {
-                              stage: e.target.value as ShipmentStage,
-                            })
-                          }
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500"
-                        >
-                          {STAGES.map((s) => (
-                            <option key={s.id} value={s.id}>
-                              {s.label}
-                            </option>
-                          ))}
-                        </select>
+                {drafts.map((item) => {
+                  const stageMeta = STAGE_MAP[item.stage] || STAGE_MAP.overseas_shipping;
+                  const isCompleted = item.stage === 'delivered';
+                  return (
+                    <div
+                      key={item.tempId}
+                      className={`rounded-xl border p-3 transition ${
+                        !item.selected
+                          ? 'border-slate-200 bg-slate-50 opacity-60'
+                          : isCompleted
+                            ? 'border-emerald-200 bg-emerald-50/35 shadow-xs'
+                            : 'border-indigo-200 bg-white shadow-xs'
+                      }`}
+                    >
+                      {/* Row status badge strip */}
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 pl-7">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {isCompleted ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                              <CheckCircle2 className="h-3 w-3" />
+                              완료
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${stageMeta.badgeClass}`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${stageMeta.dotClass}`} />
+                              {stageMeta.label}
+                            </span>
+                          )}
+                          {item.capturedStatusText && (
+                            <span className="text-[11px] text-slate-500">
+                              캡처 인식: {item.capturedStatusText}
+                            </span>
+                          )}
+                        </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => removeDraft(item.tempId)}
-                        aria-label="항목 삭제"
-                        className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => updateDraft(item.tempId, { selected: !item.selected })}
+                          aria-label="선택 토글"
+                          className={`mt-1 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                            item.selected
+                              ? isCompleted
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-indigo-600 bg-indigo-600 text-white'
+                              : 'border-slate-300 bg-white'
+                          }`}
+                        >
+                          {item.selected && <Check className="h-3.5 w-3.5 stroke-[3]" />}
+                        </button>
+
+                        <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={item.title}
+                            onChange={(e) => updateDraft(item.tempId, { title: e.target.value })}
+                            placeholder="위스키명 / 상품명 (필수)"
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 outline-none focus:border-indigo-500 sm:col-span-2"
+                          />
+                          <input
+                            type="text"
+                            maxLength={64}
+                            value={item.hblNo}
+                            onChange={(e) =>
+                              updateDraft(item.tempId, {
+                                hblNo: e.target.value.replace(/\s+/g, ''),
+                                domesticTrackingNo: /^\d{10,15}$/.test(
+                                  e.target.value.replace(/\s+/g, '')
+                                )
+                                  ? e.target.value.replace(/\s+/g, '')
+                                  : item.domesticTrackingNo,
+                              })
+                            }
+                            placeholder="운송장 번호 (선택)"
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-800 outline-none focus:border-indigo-500"
+                          />
+                          <input
+                            type="text"
+                            maxLength={80}
+                            value={item.store}
+                            onChange={(e) => updateDraft(item.tempId, { store: e.target.value })}
+                            placeholder="구매처 (데일리샷)"
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 outline-none focus:border-indigo-500"
+                          />
+                          <select
+                            value={item.carrierCode}
+                            onChange={(e) =>
+                              updateDraft(item.tempId, { carrierCode: e.target.value })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500"
+                          >
+                            {CARRIERS.map((c) => (
+                              <option key={c.code} value={c.code}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            value={item.stage}
+                            onChange={(e) =>
+                              updateDraft(item.tempId, {
+                                stage: e.target.value as ShipmentStage,
+                              })
+                            }
+                            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-indigo-500"
+                          >
+                            {STAGES.map((s) => (
+                              <option key={s.id} value={s.id}>
+                                {s.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => removeDraft(item.tempId)}
+                          aria-label="항목 삭제"
+                          className="rounded-lg p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
