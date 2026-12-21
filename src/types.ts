@@ -62,6 +62,8 @@ export interface TrackLookupResponse {
     cargoNo?: string;
     itemName?: string;
     stage?: ShipmentStage | null;
+    cleared?: boolean;
+    hasIssue?: boolean;
     notice?: string;
     timeline: TimelineEvent[];
   } | null;
@@ -205,15 +207,118 @@ export const CARRIERS: CarrierInfo[] = [
 ];
 
 export const STORE_PRESETS = [
+  '데일리샷',
   '알리익스프레스',
   '아마존 US',
   '테무',
   '아이허브',
   '타오바오',
   '큐텐',
-  '라쿠텐',
   '기타 직구',
 ];
+
+export type HandoverLevel = 'issue' | 'pending_customs' | 'cleared_waiting_courier' | 'handed_over';
+
+export interface HandoverEvaluation {
+  level: HandoverLevel;
+  customsCleared: boolean;
+  handedOverToCourier: boolean;
+  hasIssue: boolean;
+  customsLabel: string;
+  courierLabel: string;
+  summaryText: string;
+}
+
+const CUSTOMS_ISSUE_REGEX = /(보류|보완|검사|미납|체납|취하|반송|폐기|오류|지연|세금\s*납부\s*대기|수입\s*불가)/;
+const CUSTOMS_CLEARED_REGEX = /(통관\s*완료|수입신고\s*수리|반출\s*신고|반출\s*완료|심사\s*완료|통관목록\s*심사\s*완료)/;
+const COURIER_HANDED_REGEX = /(집하|인수|간선\s*상차|간선\s*하차|터미널|배송\s*출발|배송\s*중|배달\s*중|배송\s*완료|배달\s*완료)/;
+
+export function evaluateCustomsAndHandover(shipment: Shipment): HandoverEvaluation {
+  const carrier = getCarrierInfo(shipment.carrierCode);
+  const combinedCustoms = [
+    shipment.customsStatusText,
+    ...shipment.timeline.filter((e) => e.source === 'customs').map((e) => e.status),
+  ].join(' ');
+  const combinedDelivery = [
+    shipment.deliveryStatusText,
+    ...shipment.timeline.filter((e) => e.source === 'delivery').map((e) => e.status),
+  ].join(' ');
+
+  const hasIssue =
+    shipment.stage !== 'domestic_shipping' &&
+    shipment.stage !== 'delivered' &&
+    CUSTOMS_ISSUE_REGEX.test(shipment.customsStatusText);
+
+  const handedOverToCourier =
+    shipment.stage === 'domestic_shipping' ||
+    shipment.stage === 'delivered' ||
+    COURIER_HANDED_REGEX.test(combinedDelivery);
+
+  const customsCleared =
+    handedOverToCourier ||
+    shipment.stage === 'customs_cleared' ||
+    CUSTOMS_CLEARED_REGEX.test(combinedCustoms);
+
+  if (hasIssue) {
+    return {
+      level: 'issue',
+      customsCleared: false,
+      handedOverToCourier: false,
+      hasIssue: true,
+      customsLabel: '세관 확인·보류 필요',
+      courierLabel: '택배사 미인계',
+      summaryText: '관세·주세 납부 또는 세관 보완·보류 여부를 확인해 주세요.',
+    };
+  }
+
+  if (handedOverToCourier) {
+    return {
+      level: 'handed_over',
+      customsCleared: true,
+      handedOverToCourier: true,
+      hasIssue: false,
+      customsLabel: '정상 통관 완료',
+      courierLabel:
+        shipment.stage === 'delivered'
+          ? `${carrier.name} 배송 완료`
+          : `${carrier.name} 인계 완료`,
+      summaryText:
+        shipment.stage === 'delivered'
+          ? `정상 통관 후 ${carrier.name} 배송까지 완료되었습니다.`
+          : `정상 통관 완료 후 ${carrier.name}으로 넘어갔습니다.`,
+    };
+  }
+
+  if (customsCleared) {
+    return {
+      level: 'cleared_waiting_courier',
+      customsCleared: true,
+      handedOverToCourier: false,
+      hasIssue: false,
+      customsLabel: '정상 통관 완료',
+      courierLabel: `${carrier.name} 인계 대기`,
+      summaryText: `세관 통관(수리·반출) 완료! ${carrier.name} 집하(인계)를 기다리는 중입니다.`,
+    };
+  }
+
+  return {
+    level: 'pending_customs',
+    customsCleared: false,
+    handedOverToCourier: false,
+    hasIssue: false,
+    customsLabel:
+      shipment.stage === 'customs_inspecting'
+        ? '세관 통관 심사중'
+        : shipment.stage === 'arrived_korea'
+          ? '국내 입항·반입'
+          : '입항·통관 전',
+    courierLabel: '택배사 미인계',
+    summaryText:
+      shipment.stage === 'customs_inspecting'
+        ? '세관 심사 및 주류 관·부가세 처리 진행 중입니다. 통관 완료 후 택배사로 넘어갑니다.'
+        : '아직 통관 완료 전 단계입니다. 새로고침으로 통관 및 택배사 인계 여부를 확인하세요.',
+  };
+}
 
 export function getCarrierInfo(code: string): CarrierInfo {
   return CARRIERS.find((c) => c.code === code) || CARRIERS[CARRIERS.length - 1];

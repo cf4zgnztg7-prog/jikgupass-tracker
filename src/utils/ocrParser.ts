@@ -17,13 +17,17 @@ export interface ParsedOrderDraft {
 }
 
 const STORE_MATCHERS: Array<{ name: string; regex: RegExp }> = [
+  {
+    name: '데일리샷',
+    regex:
+      /(데일리샷|dailyshot|위스키|whisky|whiskey|싱글\s*몰트|버번|스카치|블렌디드|글렌피딕|글렌알라키|글렌모렌지|글렌리벳|맥캘란|발베니|아드벡|라프로익|라가불린|스프링뱅크|히비키|야마자키|하쿠슈|와일드터키|메이커스마크|우드포드|블랑톤|이글레어|버팔로트레이스|조니워커|발렌타인|캐스크\s*스트렝스|700\s*ml|750\s*ml)/i,
+  },
   { name: '알리익스프레스', regex: /(알리익스프레스|알리|aliexpress|cainiao)/i },
   { name: '아마존 US', regex: /(아마존|amazon)/i },
   { name: '테무', regex: /(테무|temu)/i },
   { name: '아이허브', regex: /(아이허브|iherb)/i },
   { name: '타오바오', regex: /(타오바오|taobao|티몰|tmall)/i },
   { name: '큐텐', regex: /(큐텐|qoo10)/i },
-  { name: '라쿠텐', regex: /(라쿠텐|rakuten)/i },
   { name: '쿠팡 직구', regex: /(쿠팡|로켓직구|coupang)/i },
   { name: '이베이', regex: /(이베이|ebay)/i },
   { name: '네이버 직구', regex: /(네이버|스마트스토어)/i },
@@ -39,7 +43,7 @@ const CARRIER_MATCHERS: Array<{ code: string; regex: RegExp }> = [
   { code: 'ilyang', regex: /(일양로지스|일양택배|일양|ilyang)/i },
 ];
 
-function detectStore(text: string, fallback = '해외직구'): string {
+function detectStore(text: string, fallback = '데일리샷'): string {
   for (const m of STORE_MATCHERS) {
     if (m.regex.test(text)) return m.name;
   }
@@ -193,7 +197,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
     .map((l) => l.trim())
     .filter(Boolean);
 
-  const globalStore = detectStore(normalized, '해외직구');
+  const globalStore = detectStore(normalized, '데일리샷');
   const globalCarrier = detectCarrier(normalized, 'cj');
   const trackingMatches = findTrackingMatches(lines);
 

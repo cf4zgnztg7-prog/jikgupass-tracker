@@ -40,7 +40,7 @@ export function ShipmentModal({
   onSubmit,
 }: ShipmentModalProps) {
   const [title, setTitle] = useState('');
-  const [store, setStore] = useState('알리익스프레스');
+  const [store, setStore] = useState('데일리샷');
   const [hblNo, setHblNo] = useState('');
   const [blYear, setBlYear] = useState(currentYear);
   const [carrierCode, setCarrierCode] = useState('cj');
@@ -55,7 +55,7 @@ export function ShipmentModal({
     if (!open) return;
     if (editing) {
       setTitle(editing.title);
-      setStore(editing.store || '알리익스프레스');
+      setStore(editing.store || '데일리샷');
       setHblNo(editing.hblNo || '');
       setBlYear(editing.blYear || currentYear);
       setCarrierCode(editing.carrierCode || 'cj');
@@ -67,7 +67,7 @@ export function ShipmentModal({
       setMemo(editing.memo || '');
     } else {
       setTitle('');
-      setStore('알리익스프레스');
+      setStore('데일리샷');
       setHblNo('');
       setBlYear(currentYear);
       setCarrierCode('cj');
@@ -120,7 +120,7 @@ export function ShipmentModal({
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
           <div>
             <label className="mb-1 block text-xs font-bold text-slate-700">
-              상품명 / 주문명 <span className="text-red-500">*</span>
+              위스키명 / 상품명 <span className="text-red-500">*</span>
             </label>
             <input
               type="text"
@@ -128,7 +128,7 @@ export function ShipmentModal({
               maxLength={120}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="예: 무선 기계식 키보드, 러닝화 등"
+              placeholder="예: 글렌알라키 15년 700ml, 와일드터키 레어브리드 등"
               className="w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
             />
           </div>

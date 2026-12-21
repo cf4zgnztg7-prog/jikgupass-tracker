@@ -218,7 +218,7 @@ export function BatchCaptureModal({
         tempId: `${Date.now()}-manual-${prev.length}`,
         selected: true,
         title: '',
-        store: '알리익스프레스',
+        store: '데일리샷',
         hblNo: '',
         blYear: yr,
         carrierCode: 'cj',
@@ -337,7 +337,7 @@ export function BatchCaptureModal({
                   바로 붙여넣기 지원
                 </p>
                 <p className="mt-1 text-[11px] text-indigo-600">
-                  알리익스프레스 · 테무 · 아마존 · 아이허브 · 다크모드 캡처 자동 보정
+                  데일리샷 위스키 주문내역 · 관세청 알림톡 · 택배 문자 · 다크모드 캡처 자동 보정
                 </p>
               </div>
 
@@ -399,7 +399,7 @@ export function BatchCaptureModal({
                 rows={5}
                 value={pasteInput}
                 onChange={(e) => setPasteInput(e.target.value)}
-                placeholder={`예시:\n[알리익스프레스] 무선 이어폰 케이스\nCJ대한통운 운송장번호 560891234567 통관목록접수\n\n[아마존 US] USB-C 허브\n우체국택배 609412883210 국내배송중`}
+                placeholder={`예시:\n[데일리샷] 글렌알라키 15년 700ml\nCJ대한통운 운송장번호 560891234567 수입신고수리\n\n[데일리샷] 와일드터키 레어브리드 750ml\n우체국택배 609412883210 국내배송중`}
                 className="w-full rounded-xl border border-slate-200 p-3 text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
               />
               <button

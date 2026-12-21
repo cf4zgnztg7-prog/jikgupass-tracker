@@ -202,6 +202,14 @@ async function fetchUnipassCustoms(hblNo, blYear, apiKey) {
   const location = String(
     timeline[0]?.location || summary.etprCstm || summary.dsprNm || '인천/평택 세관'
   ).trim();
+  const hasIssue = /(보류|보완|검사|미납|체납|취하|반송|폐기|오류)/.test(
+    `${statusText} ${timeline[0]?.status || ''}`
+  );
+  const cleared =
+    !hasIssue &&
+    /(반출|수리|심사완료|통관완료|수입신고수리|통관목록심사완료)/.test(
+      `${statusText} ${timeline.map((t) => t.status).join(' ')}`
+    );
 
   return {
     found: true,
@@ -210,6 +218,8 @@ async function fetchUnipassCustoms(hblNo, blYear, apiKey) {
     cargoNo: String(summary.cargMtNo || '').trim(),
     itemName: String(summary.prnm || '').trim(),
     stage: inferCustomsStage(statusText),
+    cleared,
+    hasIssue,
     timeline,
   };
 }

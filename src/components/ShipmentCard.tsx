@@ -1,8 +1,12 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
+  ArrowRight,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Clock,
   Copy,
   ExternalLink,
   Package,
@@ -15,6 +19,7 @@ import {
 } from 'lucide-react';
 import {
   buildUnipassLookupUrl,
+  evaluateCustomsAndHandover,
   formatRelativeTime,
   getCarrierInfo,
   STAGE_MAP,
@@ -48,6 +53,7 @@ export function ShipmentCard({
   const currentStepIdx = STAGES.findIndex((s) => s.id === shipment.stage);
   const carrier = getCarrierInfo(shipment.carrierCode);
   const effectiveDomesticNo = shipment.domesticTrackingNo || shipment.hblNo;
+  const handover = evaluateCustomsAndHandover(shipment);
 
   const handleCopy = (field: 'hbl' | 'domestic', label: string, value: string) => {
     if (!value) return;
@@ -56,12 +62,23 @@ export function ShipmentCard({
     window.setTimeout(() => setCopiedField(null), 1600);
   };
 
+  const handoverTheme =
+    handover.level === 'handed_over'
+      ? 'border-emerald-200 bg-emerald-50/75 text-emerald-900'
+      : handover.level === 'cleared_waiting_courier'
+        ? 'border-violet-200 bg-violet-50/75 text-violet-900'
+        : handover.level === 'issue'
+          ? 'border-red-200 bg-red-50/85 text-red-900'
+          : 'border-amber-200 bg-amber-50/70 text-amber-950';
+
   return (
     <article
       className={`group rounded-2xl border bg-white shadow-sm transition-all duration-200 hover:shadow-md ${
-        shipment.hasNewUpdate
-          ? 'border-blue-300 ring-2 ring-blue-100'
-          : 'border-slate-200/90'
+        handover.hasIssue
+          ? 'border-red-300 ring-2 ring-red-100'
+          : shipment.hasNewUpdate
+            ? 'border-blue-300 ring-2 ring-blue-100'
+            : 'border-slate-200/90'
       }`}
     >
       <div className="p-4 sm:p-5">
@@ -70,7 +87,7 @@ export function ShipmentCard({
           <div className="min-w-0 flex-1">
             <div className="mb-1.5 flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
-                {shipment.store || '해외직구'}
+                {shipment.store || '데일리샷'}
               </span>
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stageMeta.badgeClass}`}
@@ -128,6 +145,32 @@ export function ShipmentCard({
               <Trash2 className="h-4 w-4" />
             </button>
           </div>
+        </div>
+
+        {/* Dedicated Customs Clearance -> Courier Handover Verification Strip */}
+        <div className={`mt-3.5 rounded-xl border px-3.5 py-2.5 ${handoverTheme}`}>
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="inline-flex items-center gap-1">
+              {handover.hasIssue ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-red-600" />
+              ) : handover.customsCleared ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <Clock className="h-3.5 w-3.5 text-amber-600" />
+              )}
+              ① {handover.customsLabel}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5 opacity-50" />
+            <span className="inline-flex items-center gap-1">
+              {handover.handedOverToCourier ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              ) : (
+                <Truck className="h-3.5 w-3.5 opacity-60" />
+              )}
+              ② {handover.courierLabel}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] font-medium opacity-85">{handover.summaryText}</p>
         </div>
 
         {/* 7-Step Progress Bar */}

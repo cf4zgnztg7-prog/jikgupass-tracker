@@ -531,7 +531,22 @@ export function App() {
 
         const firstNotice = data.notices?.[0];
         if (!silent) {
-          if (changed) {
+          if (data.customs?.hasIssue) {
+            showToast(
+              `⚠️ "${shipment.title}" 세관 보류/보완 또는 관세·주세 확인이 필요합니다!`,
+              'error'
+            );
+          } else if (nextStage === 'domestic_shipping' || nextStage === 'delivered') {
+            showToast(
+              `"${shipment.title}" 정상 통관 후 국내 택배사로 넘어갔습니다!`,
+              'success'
+            );
+          } else if (changed && nextStage === 'customs_cleared') {
+            showToast(
+              `"${shipment.title}" 통관 완료(반출)! 이제 택배사 집하(인계) 대기 중입니다.`,
+              'success'
+            );
+          } else if (changed) {
             showToast(`"${shipment.title}" 새 통관·배송 업데이트가 반영되었습니다!`, 'success');
           } else if (data.mode === 'live') {
             showToast(`"${shipment.title}" 최신 상태 확인 완료 (변동 없음)`, 'info');
