@@ -364,10 +364,29 @@ export function App() {
 
     setSavingShipment(true);
     const nowIso = new Date().toISOString();
+    const chosenDate = /^\d{4}-\d{2}-\d{2}$/.test(values.itemDate)
+      ? values.itemDate
+      : nowIso.slice(0, 10);
+    const chosenDateIso = `${chosenDate}T12:00:00.000Z`;
 
     try {
       if (editingShipment && !editingShipment.id.startsWith('sample-')) {
         const ref = doc(db, 'shipments', editingShipment.id);
+        const existingTimeline = editingShipment.timeline || [];
+        const updatedTimeline =
+          existingTimeline.length > 0
+            ? [
+                { ...existingTimeline[0], time: chosenDate },
+                ...existingTimeline.slice(1),
+              ].slice(0, 30)
+            : [
+                {
+                  time: chosenDate,
+                  location: values.store || '데일리샷',
+                  status: '해외배송 정보 수정',
+                  source: 'manual' as const,
+                },
+              ];
         await updateDoc(ref, {
           title: values.title,
           store: values.store,
@@ -380,9 +399,10 @@ export function App() {
           customsLocation: values.customsLocation,
           deliveryStatusText: values.deliveryStatusText,
           memo: values.memo,
+          timeline: updatedTimeline,
           updatedAt: nowIso,
         });
-        showToast('해외배송 정보가 수정되었습니다.', 'success');
+        showToast('해외배송 정보와 날짜가 수정되었습니다.', 'success');
       } else {
         await addDoc(collection(db, 'shipments'), {
           ownerId: activeUser.uid,
@@ -399,16 +419,16 @@ export function App() {
           memo: values.memo,
           timeline: [
             {
-              time: nowIso.slice(0, 16).replace('T', ' '),
-              location: values.store || '해외직구',
+              time: chosenDate,
+              location: values.store || '데일리샷',
               status: '해외배송 추적 등록 완료',
               source: 'manual',
             },
           ],
           hasNewUpdate: false,
           lastCheckedAt: nowIso,
-          createdAt: nowIso,
-          updatedAt: nowIso,
+          createdAt: chosenDateIso,
+          updatedAt: chosenDateIso,
         });
         showToast('새 해외배송이 등록되었습니다.', 'success');
       }
@@ -442,6 +462,16 @@ export function App() {
       'etc',
     ]);
 
+    const existingByHbl = new Map<string, Shipment>();
+    shipmentsRef.current.forEach((s) => {
+      if (s.hblNo && !s.id.startsWith('sample-')) {
+        existingByHbl.set(s.hblNo.replace(/\s+/g, '').toUpperCase(), s);
+      }
+    });
+
+    let updatedCount = 0;
+    let addedCount = 0;
+
     try {
       await Promise.all(
         items.map((item, idx) => {
@@ -456,12 +486,46 @@ export function App() {
             item.capturedDateIso && !Number.isNaN(Date.parse(item.capturedDateIso))
               ? item.capturedDateIso.slice(0, 40)
               : new Date(Date.now() - idx * 1000).toISOString();
+          const itemYmd = itemDateIso.slice(0, 10);
           const capturedLabel = item.capturedStatusText
             ? `캡처 인식: ${item.capturedStatusText}`
             : isCompleted
               ? '캡처에서 배송 완료 확인'
               : '캡처 진행상황 그대로 등록';
 
+          const existing = cleanHbl ? existingByHbl.get(cleanHbl.toUpperCase()) : undefined;
+          if (existing) {
+            updatedCount++;
+            const restTimeline = (existing.timeline || []).slice(1, 29);
+            return updateDoc(doc(db, 'shipments', existing.id), {
+              title: cleanTitle || existing.title,
+              store: cleanStore || existing.store,
+              blYear: cleanYear,
+              carrierCode: cleanCarrier,
+              domesticTrackingNo: cleanDomestic || existing.domesticTrackingNo,
+              stage: item.stage,
+              customsStatusText: (
+                item.customsStatusText || existing.customsStatusText || '통관 정보 대기중'
+              ).slice(0, 200),
+              deliveryStatusText: (
+                item.deliveryStatusText || existing.deliveryStatusText || '국내 택배 인계 대기중'
+              ).slice(0, 200),
+              timeline: [
+                {
+                  time: itemYmd,
+                  location: cleanStore,
+                  status: capturedLabel.slice(0, 200),
+                  source: isCompleted ? 'delivery' : 'manual',
+                },
+                ...restTimeline,
+              ].slice(0, 30),
+              hasNewUpdate: !isCompleted,
+              lastCheckedAt: nowIso,
+              updatedAt: itemDateIso,
+            });
+          }
+
+          addedCount++;
           return addDoc(collection(db, 'shipments'), {
             ownerId: activeUser.uid,
             title: cleanTitle,
@@ -481,7 +545,7 @@ export function App() {
             memo: (item.memo || '').slice(0, 500),
             timeline: [
               {
-                time: itemDateIso.slice(0, 10),
+                time: itemYmd,
                 location: cleanStore,
                 status: capturedLabel.slice(0, 200),
                 source: isCompleted ? 'delivery' : 'manual',
@@ -495,9 +559,21 @@ export function App() {
         })
       );
       setCaptureModalOpen(false);
-      showToast(`${items.length}건의 해외배송을 한 번에 목록에 저장했습니다!`, 'success');
+      if (updatedCount > 0 && addedCount > 0) {
+        showToast(
+          `신규 ${addedCount}건 등록 · 기존 ${updatedCount}건 날짜/상태 최신순 업데이트 완료!`,
+          'success'
+        );
+      } else if (updatedCount > 0) {
+        showToast(
+          `기존 ${updatedCount}건의 날짜와 진행상황을 최신순으로 업데이트했습니다!`,
+          'success'
+        );
+      } else {
+        showToast(`${addedCount}건의 해외배송을 한 번에 목록에 저장했습니다!`, 'success');
+      }
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, 'shipments');
+      handleFirestoreError(err, OperationType.WRITE, 'shipments');
     } finally {
       setSavingBatch(false);
     }

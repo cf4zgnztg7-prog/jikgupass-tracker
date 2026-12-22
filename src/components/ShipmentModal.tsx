@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   CARRIERS,
+  getShipmentDisplayDate,
   STAGES,
   STORE_PRESETS,
   type Shipment,
@@ -16,6 +17,7 @@ export interface ShipmentFormValues {
   carrierCode: string;
   domesticTrackingNo: string;
   stage: ShipmentStage;
+  itemDate: string;
   customsStatusText: string;
   customsLocation: string;
   deliveryStatusText: string;
@@ -31,6 +33,7 @@ interface ShipmentModalProps {
 }
 
 const currentYear = String(new Date().getFullYear());
+const todayYmd = () => new Date().toISOString().slice(0, 10);
 
 export function ShipmentModal({
   open,
@@ -46,6 +49,7 @@ export function ShipmentModal({
   const [carrierCode, setCarrierCode] = useState('cj');
   const [domesticTrackingNo, setDomesticTrackingNo] = useState('');
   const [stage, setStage] = useState<ShipmentStage>('overseas_shipping');
+  const [itemDate, setItemDate] = useState(todayYmd());
   const [customsStatusText, setCustomsStatusText] = useState('');
   const [customsLocation, setCustomsLocation] = useState('');
   const [deliveryStatusText, setDeliveryStatusText] = useState('');
@@ -61,6 +65,7 @@ export function ShipmentModal({
       setCarrierCode(editing.carrierCode || 'cj');
       setDomesticTrackingNo(editing.domesticTrackingNo || '');
       setStage(editing.stage);
+      setItemDate(getShipmentDisplayDate(editing) || todayYmd());
       setCustomsStatusText(editing.customsStatusText || '');
       setCustomsLocation(editing.customsLocation || '');
       setDeliveryStatusText(editing.deliveryStatusText || '');
@@ -73,6 +78,7 @@ export function ShipmentModal({
       setCarrierCode('cj');
       setDomesticTrackingNo('');
       setStage('overseas_shipping');
+      setItemDate(todayYmd());
       setCustomsStatusText('');
       setCustomsLocation('');
       setDeliveryStatusText('');
@@ -93,6 +99,7 @@ export function ShipmentModal({
       carrierCode,
       domesticTrackingNo: domesticTrackingNo.replace(/\s+/g, '').slice(0, 64),
       stage,
+      itemDate: /^\d{4}-\d{2}-\d{2}$/.test(itemDate) ? itemDate : todayYmd(),
       customsStatusText: customsStatusText.trim().slice(0, 200),
       customsLocation: customsLocation.trim().slice(0, 120),
       deliveryStatusText: deliveryStatusText.trim().slice(0, 200),
@@ -219,19 +226,32 @@ export function ShipmentModal({
             </div>
           </div>
 
-          <div>
-            <label className="mb-1 block text-xs font-bold text-slate-700">현재 진행 단계</label>
-            <select
-              value={stage}
-              onChange={(e) => setStage(e.target.value as ShipmentStage)}
-              className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            >
-              {STAGES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">현재 진행 단계</label>
+              <select
+                value={stage}
+                onChange={(e) => setStage(e.target.value as ShipmentStage)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              >
+                {STAGES.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-bold text-slate-700">
+                주문/기준 날짜 (최신순 정렬)
+              </label>
+              <input
+                type="date"
+                value={itemDate}
+                onChange={(e) => setItemDate(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

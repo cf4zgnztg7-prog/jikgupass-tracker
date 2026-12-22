@@ -125,6 +125,11 @@ export function ShipmentCard({
                 <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                   {shipment.store || '데일리샷'}
                 </span>
+                {getShipmentDisplayDate(shipment) && (
+                  <span className="inline-flex items-center rounded-md bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                    {getShipmentDisplayDate(shipment)}
+                  </span>
+                )}
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stageMeta.badgeClass}`}
                 >
