@@ -67,7 +67,7 @@
         },
         "timeline": {
           "type": "array",
-          "description": "Chronological tracking milestones (max 30 items)"
+          "description": "Chronological tracking milestones (max 12 items, every item validated)"
         },
         "hasNewUpdate": {
           "type": "boolean",
@@ -99,7 +99,7 @@
     },
     "UserSettings": {
       "title": "User Tracking Settings",
-      "description": "Per-user API keys and refresh preferences",
+      "description": "Per-user personal customs code, API keys, and refresh preferences",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -107,9 +107,14 @@
           "description": "Firebase Auth UID of the settings owner",
           "maxLength": 128
         },
+        "personalCustomsCode": {
+          "type": "string",
+          "description": "Private Korea Customs Service personal customs clearance code (P + 12 digits)",
+          "maxLength": 32
+        },
         "unipassApiKey": {
           "type": "string",
-          "description": "Optional Korea Customs Service UNI-PASS Open API key",
+          "description": "Optional Korea Customs Service Open API key for live customs tracking",
           "maxLength": 160
         },
         "sweettrackerApiKey": {

@@ -14,13 +14,14 @@ rules_version = '2';
 //     customsLocation: string (required, 0..120)
 //     deliveryStatusText: string (required, 0..200)
 //     memo: string (required, 0..500)
-//     timeline: list (required, size <= 30; items are maps with time, location, status, source)
+//     timeline: list (required, size <= 12; EVERY element 0..11 validated as map {time, location, status, source})
 //     hasNewUpdate: bool (required)
 //     lastCheckedAt: string (required, 0..40)
 //     createdAt: string (required, immutable, 1..40)
 //     updatedAt: string (required, 1..40)
 //   Collection userSettings (ID: Firebase Auth UID) ->
 //     ownerId: string (required, immutable, == userId, 1..128)
+//     personalCustomsCode: string (optional for legacy docs, 0..32)
 //     unipassApiKey: string (required, 0..160)
 //     sweettrackerApiKey: string (required, 0..160)
 //     autoCheckUpdates: bool (required)
@@ -34,9 +35,9 @@ rules_version = '2';
 //     delete: owner only (resource.data.ownerId == request.auth.uid)
 //   Collection userSettings ->
 //     get, delete: owner only (request.auth.uid == userId)
-//     list: denied (prevent enumeration of user API settings)
+//     list: denied (prevent enumeration of user API settings and personal customs codes)
 //     create: owner only (request.auth.uid == userId && request.resource.data.ownerId == userId && isValidUserSettings)
-//     update: owner only (immutable: ownerId; mutable: unipassApiKey, sweettrackerApiKey, autoCheckUpdates, updatedAt with isValidUserSettings)
+//     update: owner only (immutable: ownerId; mutable: personalCustomsCode, unipassApiKey, sweettrackerApiKey, autoCheckUpdates, updatedAt with isValidUserSettings)
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -91,6 +92,23 @@ service cloud.firestore {
         && item.source is string && item.source in ['customs', 'delivery', 'manual'];
     }
 
+    function isValidTimeline(items) {
+      return items is list
+        && items.size() <= 12
+        && (items.size() <= 0 || isValidTimelineItem(items[0]))
+        && (items.size() <= 1 || isValidTimelineItem(items[1]))
+        && (items.size() <= 2 || isValidTimelineItem(items[2]))
+        && (items.size() <= 3 || isValidTimelineItem(items[3]))
+        && (items.size() <= 4 || isValidTimelineItem(items[4]))
+        && (items.size() <= 5 || isValidTimelineItem(items[5]))
+        && (items.size() <= 6 || isValidTimelineItem(items[6]))
+        && (items.size() <= 7 || isValidTimelineItem(items[7]))
+        && (items.size() <= 8 || isValidTimelineItem(items[8]))
+        && (items.size() <= 9 || isValidTimelineItem(items[9]))
+        && (items.size() <= 10 || isValidTimelineItem(items[10]))
+        && (items.size() <= 11 || isValidTimelineItem(items[11]));
+    }
+
     function isValidShipment(data) {
       return data.keys().hasAll([
           'ownerId',
@@ -142,8 +160,7 @@ service cloud.firestore {
         && data.customsLocation is string && data.customsLocation.size() <= 120
         && data.deliveryStatusText is string && data.deliveryStatusText.size() <= 200
         && data.memo is string && data.memo.size() <= 500
-        && data.timeline is list && data.timeline.size() <= 30
-        && (data.timeline.size() == 0 || isValidTimelineItem(data.timeline[0]))
+        && isValidTimeline(data.timeline)
         && data.hasNewUpdate is bool
         && data.lastCheckedAt is string && data.lastCheckedAt.size() <= 40
         && data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40
@@ -160,12 +177,14 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'ownerId',
+          'personalCustomsCode',
           'unipassApiKey',
           'sweettrackerApiKey',
           'autoCheckUpdates',
           'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && (!('personalCustomsCode' in data) || (data.personalCustomsCode is string && data.personalCustomsCode.size() <= 32))
         && data.unipassApiKey is string && data.unipassApiKey.size() <= 160
         && data.sweettrackerApiKey is string && data.sweettrackerApiKey.size() <= 160
         && data.autoCheckUpdates is bool

@@ -8,6 +8,7 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  Radio,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ interface SettingsModalProps {
   nextMondayLabel: string;
   onClose: () => void;
   onSave: (values: {
+    personalCustomsCode: string;
     unipassApiKey: string;
     sweettrackerApiKey: string;
     autoCheckUpdates: boolean;
@@ -46,15 +48,21 @@ export function SettingsModal({
   onCheckAppUpdate,
   onReloadApp,
 }: SettingsModalProps) {
-  const [customsCode, setCustomsCode] = useState('');
+  const [personalCustomsCode, setPersonalCustomsCode] = useState('');
   const [showCustomsCode, setShowCustomsCode] = useState(false);
+  const [unipassApiKey, setUnipassApiKey] = useState('');
   const [sweettrackerApiKey, setSweettrackerApiKey] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     if (!open) return;
-    setCustomsCode(settings?.unipassApiKey || '');
+    const rawKey = settings?.unipassApiKey || '';
+    const legacyIsPCode = /^P\d{12}$/i.test(rawKey.trim());
+    setPersonalCustomsCode(
+      settings?.personalCustomsCode || (legacyIsPCode ? rawKey.trim().toUpperCase() : '')
+    );
+    setUnipassApiKey(legacyIsPCode ? '' : rawKey);
     setShowCustomsCode(false);
     setSweettrackerApiKey(settings?.sweettrackerApiKey || '');
     setAutoCheckUpdates(settings?.autoCheckUpdates ?? true);
@@ -62,12 +70,12 @@ export function SettingsModal({
 
   if (!open) return null;
 
-  const isPersonalCustomsCode = /^P\d{12}$/i.test(customsCode.trim());
+  const isValidPCode = /^P\d{12}$/i.test(personalCustomsCode.trim());
 
   const handleCopyCode = () => {
-    if (!customsCode.trim()) return;
+    if (!personalCustomsCode.trim()) return;
     if (navigator.clipboard) {
-      void navigator.clipboard.writeText(customsCode.trim().toUpperCase());
+      void navigator.clipboard.writeText(personalCustomsCode.trim().toUpperCase());
     }
     setCopiedCode(true);
     window.setTimeout(() => setCopiedCode(false), 1500);
@@ -75,10 +83,11 @@ export function SettingsModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = customsCode.trim();
-    const normalizedCustoms = /^p\d{12}$/i.test(cleaned) ? cleaned.toUpperCase() : cleaned;
+    const cleanedP = personalCustomsCode.trim();
+    const normalizedP = /^p\d{12}$/i.test(cleanedP) ? cleanedP.toUpperCase() : cleanedP;
     await onSave({
-      unipassApiKey: normalizedCustoms.slice(0, 160),
+      personalCustomsCode: normalizedP.slice(0, 32),
+      unipassApiKey: unipassApiKey.trim().slice(0, 160),
       sweettrackerApiKey: sweettrackerApiKey.trim().slice(0, 160),
       autoCheckUpdates,
     });
@@ -90,7 +99,7 @@ export function SettingsModal({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-5 w-5 text-blue-600" />
-            <h2 className="text-lg font-bold text-slate-900">관세청 통관부호 및 업데이트 설정</h2>
+            <h2 className="text-lg font-bold text-slate-900">관세청 통관부호 · 실시간 API 설정</h2>
           </div>
           <button
             type="button"
@@ -102,8 +111,8 @@ export function SettingsModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 p-5">
-          {/* Korea Customs Personal Customs Clearance Code */}
+        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+          {/* 1. Private Personal Customs Clearance Code (P-code) */}
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
@@ -126,15 +135,15 @@ export function SettingsModal({
               </a>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              내 Google 계정에만 비공개로 저장되며 <strong>다른 사용자나 GitHub에는 절대 공개되지 않습니다</strong>. 기본으로 가림(마스킹) 처리되며 필요할 때만 눌러서 확인하거나 복사할 수 있습니다.
+              내 Google 계정에만 비공개로 저장되며 <strong>타인이나 GitHub에는 절대 공개되지 않습니다</strong>. 기본으로 가림(마스킹) 처리됩니다.
             </p>
             <div className="mt-2.5 flex items-center gap-1.5">
               <div className="relative flex-1">
                 <input
                   type={showCustomsCode ? 'text' : 'password'}
-                  maxLength={160}
-                  value={customsCode}
-                  onChange={(e) => setCustomsCode(e.target.value)}
+                  maxLength={32}
+                  value={personalCustomsCode}
+                  onChange={(e) => setPersonalCustomsCode(e.target.value)}
                   placeholder="예: P123456789012"
                   className="w-full rounded-xl border border-indigo-200 bg-white py-2.5 pl-3.5 pr-10 font-mono text-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                 />
@@ -147,7 +156,7 @@ export function SettingsModal({
                   {showCustomsCode ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-              {customsCode.trim() && (
+              {personalCustomsCode.trim() && (
                 <button
                   type="button"
                   onClick={handleCopyCode}
@@ -158,14 +167,50 @@ export function SettingsModal({
                 </button>
               )}
             </div>
-            {isPersonalCustomsCode && (
+            {isValidPCode && (
               <p className="mt-1.5 text-[11px] font-semibold text-emerald-700">
-                ✓ 본인 전용 비공개 개인통관고유부호 형식(P + 숫자 12자리)으로 확인되었습니다.
+                ✓ 올바른 관세청 개인통관고유부호 형식(P + 숫자 12자리)입니다.
               </p>
             )}
           </div>
 
-          {/* Domestic Carrier Auto-Track Key */}
+          {/* 2. Separate Korea Customs Open API Key for Live Auto-Tracking */}
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Radio className="h-4 w-4 text-emerald-600" />
+                <label className="text-sm font-bold text-emerald-950">
+                  관세청 실시간 통관 API 인증키 (선택)
+                </label>
+              </div>
+              <a
+                href="https://unipass.customs.go.kr/csp/index.do"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
+              >
+                무료 인증키 발급
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600">
+              P번호와 별도로 <strong>화물통관진행정보 조회 오픈API 인증키</strong>를 입력하면 60초마다 세관 통관 상태를 자동으로 불러옵니다.
+            </p>
+            <input
+              type="password"
+              maxLength={160}
+              value={unipassApiKey}
+              onChange={(e) => setUnipassApiKey(e.target.value)}
+              placeholder={
+                versionInfo?.hasServerUnipassKey
+                  ? '서버 기본 키가 설정됨 (개인 키로 덮어쓰기 가능)'
+                  : '관세청 오픈API 인증키 입력 (비워둬도 공식 조회 가능)'
+              }
+              className="mt-2.5 w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+            />
+          </div>
+
+          {/* 3. Domestic Carrier Auto-Track Key */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div className="flex items-center justify-between gap-2">
               <label className="text-sm font-bold text-slate-900">
@@ -198,7 +243,7 @@ export function SettingsModal({
             />
           </div>
 
-          {/* Weekly Monday Auto-Update & Refresh Controls */}
+          {/* 4. Weekly Monday Auto-Update & Refresh Controls */}
           <div className="rounded-xl border border-slate-200 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">
@@ -233,7 +278,7 @@ export function SettingsModal({
               <div className="text-xs text-slate-500">
                 현재 버전:{' '}
                 <span className="font-mono font-semibold text-slate-700">
-                  v{versionInfo?.version || '1.3.0'}
+                  v{versionInfo?.version || '2.0.0'}
                 </span>
                 {hasAppUpdate && (
                   <span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 font-semibold text-blue-700">

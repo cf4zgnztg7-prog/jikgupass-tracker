@@ -76,6 +76,14 @@ export function App() {
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const HIDE_COMPLETED_STORAGE_KEY = 'jikgupass_hide_completed';
+  const [hideCompleted, setHideCompleted] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(HIDE_COMPLETED_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingShipment, setEditingShipment] = useState<Shipment | null>(null);
@@ -304,9 +312,14 @@ export function App() {
         (snap) => {
           if (snap.exists()) {
             const raw = snap.data();
+            const rawApiKey = String(raw.unipassApiKey || '');
+            const legacyIsPCode = /^P\d{12}$/i.test(rawApiKey.trim());
             setSettings({
               ownerId: String(raw.ownerId || currentUser.uid),
-              unipassApiKey: String(raw.unipassApiKey || ''),
+              personalCustomsCode: String(
+                raw.personalCustomsCode || (legacyIsPCode ? rawApiKey.trim().toUpperCase() : '')
+              ),
+              unipassApiKey: legacyIsPCode ? '' : rawApiKey,
               sweettrackerApiKey: String(raw.sweettrackerApiKey || ''),
               autoCheckUpdates: raw.autoCheckUpdates !== false,
               updatedAt: String(raw.updatedAt || ''),
@@ -378,7 +391,7 @@ export function App() {
             ? [
                 { ...existingTimeline[0], time: chosenDate },
                 ...existingTimeline.slice(1),
-              ].slice(0, 30)
+              ].slice(0, 12)
             : [
                 {
                   time: chosenDate,
@@ -496,7 +509,7 @@ export function App() {
           const existing = cleanHbl ? existingByHbl.get(cleanHbl.toUpperCase()) : undefined;
           if (existing) {
             updatedCount++;
-            const restTimeline = (existing.timeline || []).slice(1, 29);
+            const restTimeline = (existing.timeline || []).slice(1, 11);
             return updateDoc(doc(db, 'shipments', existing.id), {
               title: cleanTitle || existing.title,
               store: cleanStore || existing.store,
@@ -518,7 +531,7 @@ export function App() {
                   source: isCompleted ? 'delivery' : 'manual',
                 },
                 ...restTimeline,
-              ].slice(0, 30),
+              ].slice(0, 12),
               hasNewUpdate: !isCompleted,
               lastCheckedAt: nowIso,
               updatedAt: itemDateIso,
@@ -693,7 +706,7 @@ export function App() {
               customsStatusText: nextCustomsStatus,
               customsLocation: nextCustomsLoc,
               deliveryStatusText: nextDeliveryStatus,
-              timeline: nextTimeline.slice(0, 30),
+              timeline: nextTimeline.slice(0, 12),
               hasNewUpdate: changed ? true : shipment.hasNewUpdate,
               lastCheckedAt: data.checkedAt || nowIso,
               updatedAt: nowIso,
@@ -861,6 +874,7 @@ export function App() {
   };
 
   const handleSaveSettings = async (values: {
+    personalCustomsCode: string;
     unipassApiKey: string;
     sweettrackerApiKey: string;
     autoCheckUpdates: boolean;
@@ -871,13 +885,14 @@ export function App() {
     try {
       await setDoc(doc(db, 'userSettings', activeUser.uid), {
         ownerId: activeUser.uid,
+        personalCustomsCode: values.personalCustomsCode,
         unipassApiKey: values.unipassApiKey,
         sweettrackerApiKey: values.sweettrackerApiKey,
         autoCheckUpdates: values.autoCheckUpdates,
         updatedAt: new Date().toISOString(),
       });
       setSettingsOpen(false);
-      showToast('API 및 업데이트 설정이 안전하게 저장되었습니다.', 'success');
+      showToast('관세청 통관부호와 API 설정이 안전하게 저장되었습니다.', 'success');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `userSettings/${activeUser.uid}`);
     } finally {
@@ -915,6 +930,9 @@ export function App() {
   const filteredShipments = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return shipments.filter((item) => {
+      if (activeTab === 'all' && hideCompleted && item.stage === 'delivered') {
+        return false;
+      }
       if (activeTab === 'overseas') {
         if (item.stage !== 'ordered' && item.stage !== 'overseas_shipping') return false;
       } else if (activeTab === 'customs') {
@@ -945,7 +963,7 @@ export function App() {
         ? getShipmentSortMs(b) - getShipmentSortMs(a)
         : getShipmentSortMs(a) - getShipmentSortMs(b)
     );
-  }, [activeTab, searchQuery, shipments, sortOrder]);
+  }, [activeTab, hideCompleted, searchQuery, shipments, sortOrder]);
 
   const hasAnyKey = Boolean(
     settings?.unipassApiKey ||
@@ -1210,6 +1228,29 @@ export function App() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                setHideCompleted((prev) => {
+                  const next = !prev;
+                  try {
+                    window.localStorage.setItem(HIDE_COMPLETED_STORAGE_KEY, String(next));
+                  } catch {
+                    // Ignore storage error
+                  }
+                  return next;
+                });
+              }}
+              title="전체 주문 목록에서 완료된 항목 숨기기/보기"
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-2.5 text-xs font-semibold transition ${
+                hideCompleted
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              {hideCompleted ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5 text-slate-400" />}
+              {hideCompleted ? '완료 숨김중' : '완료 숨기기'}
+            </button>
+            <button
+              type="button"
               onClick={handleReloadApp}
               title="페이지 전체 새로고침"
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
@@ -1245,13 +1286,13 @@ export function App() {
             <span
               className={`h-2 w-2 rounded-full ${hasAnyKey ? 'bg-emerald-500' : 'bg-amber-400'}`}
             />
-            {settings?.unipassApiKey && /^P\d{12}$/i.test(settings.unipassApiKey.trim()) ? (
+            {settings?.personalCustomsCode && /^P\d{12}$/i.test(settings.personalCustomsCode.trim()) ? (
               <div className="inline-flex items-center gap-1 rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-indigo-700 ring-1 ring-indigo-200">
                 <Lock className="h-3 w-3 text-emerald-600" />
                 <button
                   type="button"
                   onClick={() => {
-                    const realCode = settings.unipassApiKey.trim().toUpperCase();
+                    const realCode = settings.personalCustomsCode.trim().toUpperCase();
                     if (navigator.clipboard) {
                       void navigator.clipboard.writeText(realCode);
                     }
@@ -1261,8 +1302,8 @@ export function App() {
                   className="font-mono hover:underline"
                 >
                   {revealCustomsCode
-                    ? settings.unipassApiKey.trim().toUpperCase()
-                    : `${settings.unipassApiKey.trim().toUpperCase().slice(0, 5)}****${settings.unipassApiKey.trim().toUpperCase().slice(-4)}`}
+                    ? settings.personalCustomsCode.trim().toUpperCase()
+                    : `${settings.personalCustomsCode.trim().toUpperCase().slice(0, 5)}****${settings.personalCustomsCode.trim().toUpperCase().slice(-4)}`}
                   {' (복사)'}
                 </button>
                 <button
@@ -1277,7 +1318,7 @@ export function App() {
             ) : (
               <span>
                 {hasAnyKey
-                  ? '관세청 통관조회 연동 활성화됨'
+                  ? '관세청 실시간 통관 API 연동됨'
                   : '관세청 통관부호(P번호)는 본인 계정에만 비공개로 저장됩니다.'}
               </span>
             )}

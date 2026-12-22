@@ -356,7 +356,7 @@ app.post('/api/track/lookup', verifyCaller, async (req, res) => {
     ...(customs?.timeline || []),
   ]
     .sort((a, b) => String(b.time || '').localeCompare(String(a.time || '')))
-    .slice(0, 30);
+    .slice(0, 12);
 
   const suggestedStage = pickLatestStage([customs?.stage, delivery?.stage]);
   const hasLiveResult = Boolean(customs?.found || delivery?.found);

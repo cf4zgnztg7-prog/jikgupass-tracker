@@ -37,6 +37,7 @@ export interface Shipment {
 
 export interface UserSettings {
   ownerId: string;
+  personalCustomsCode: string;
   unipassApiKey: string;
   sweettrackerApiKey: string;
   autoCheckUpdates: boolean;

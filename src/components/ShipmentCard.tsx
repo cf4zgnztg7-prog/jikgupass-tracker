@@ -56,6 +56,7 @@ export function ShipmentCard({
   onCopy,
 }: ShipmentCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [showFullCompleted, setShowFullCompleted] = useState(false);
   const [copiedField, setCopiedField] = useState<'hbl' | 'domestic' | null>(null);
 
   const stageMeta = STAGE_MAP[shipment.stage] || STAGE_MAP.ordered;
@@ -63,6 +64,7 @@ export function ShipmentCard({
   const carrier = getCarrierInfo(shipment.carrierCode);
   const effectiveDomesticNo = shipment.domesticTrackingNo || shipment.hblNo;
   const handover = evaluateCustomsAndHandover(shipment);
+  const displayDate = getShipmentDisplayDate(shipment);
 
   const handleCopy = (field: 'hbl' | 'domestic', label: string, value: string) => {
     if (!value) return;
@@ -70,6 +72,81 @@ export function ShipmentCard({
     setCopiedField(field);
     window.setTimeout(() => setCopiedField(null), 1600);
   };
+
+  if (shipment.stage === 'delivered' && !showFullCompleted) {
+    return (
+      <article
+        onClick={() => {
+          if (selectMode && onToggleSelect) {
+            onToggleSelect(shipment.id);
+          } else {
+            setShowFullCompleted(true);
+          }
+        }}
+        className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 shadow-xs transition hover:shadow-sm ${
+          selectMode && selected
+            ? 'border-red-400 bg-red-50/40 ring-2 ring-red-200'
+            : 'border-emerald-200/80 bg-emerald-50/35 hover:bg-emerald-50/60'
+        }`}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {selectMode && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleSelect?.(shipment.id);
+              }}
+              aria-label="삭제할 배송 선택"
+              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border-2 transition ${
+                selected
+                  ? 'border-red-600 bg-red-600 text-white'
+                  : 'border-slate-300 bg-white'
+              }`}
+            >
+              {selected && <Check className="h-3 w-3 stroke-[3]" />}
+            </button>
+          )}
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+            <CheckCircle2 className="h-2.5 w-2.5" />
+            완료
+          </span>
+          {displayDate && (
+            <span className="hidden shrink-0 font-mono text-[11px] font-medium text-slate-500 sm:inline">
+              {displayDate}
+            </span>
+          )}
+          <h3 className="truncate text-sm font-semibold text-slate-800">{shipment.title}</h3>
+          <span className="hidden shrink-0 text-[11px] text-slate-500 md:inline">
+            {carrier.name}
+          </span>
+        </div>
+
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => setShowFullCompleted(true)}
+            aria-label="상세 카드 펼치기"
+            className="inline-flex items-center gap-0.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-white hover:text-slate-800"
+          >
+            상세
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onDelete(shipment)}
+            aria-label="배송 삭제"
+            className="rounded-lg border border-transparent p-1 text-slate-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </article>
+    );
+  }
 
   const handoverTheme =
     handover.level === 'handed_over'
@@ -100,6 +177,21 @@ export function ShipmentCard({
       }`}
     >
       <div className="p-4 sm:p-5">
+        {shipment.stage === 'delivered' && (
+          <div className="mb-2 flex justify-end">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowFullCompleted(false);
+              }}
+              className="inline-flex items-center gap-0.5 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 hover:bg-slate-200"
+            >
+              한 줄로 접기
+              <ChevronUp className="h-3 w-3" />
+            </button>
+          </div>
+        )}
         {/* Top Row: Selection Checkbox, Store, Update Badge, Actions */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-start gap-3">

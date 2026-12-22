@@ -625,7 +625,7 @@ export async function preprocessImageForOcr(file: File): Promise<Blob> {
     img.onload = () => {
       URL.revokeObjectURL(url);
       try {
-        const scale = img.width < 1100 ? Math.min(2, 1500 / Math.max(1, img.width)) : 1;
+        const scale = img.width < 1500 ? Math.min(2, 1900 / Math.max(1, img.width)) : 1;
         const w = Math.round(img.width * scale);
         const h = Math.round(img.height * scale);
 
@@ -637,6 +637,8 @@ export async function preprocessImageForOcr(file: File): Promise<Blob> {
           resolve(file);
           return;
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
 
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(0, 0, w, h);
