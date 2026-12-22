@@ -507,11 +507,28 @@ export function BatchCaptureModal({
                             </span>
                           )}
                         </div>
-                        {item.capturedDateIso && (
-                          <span className="font-mono text-[11px] font-medium text-slate-500">
-                            {item.capturedDateIso.slice(0, 10)}
-                          </span>
-                        )}
+                        <input
+                          type="date"
+                          value={(item.capturedDateIso || '').slice(0, 10)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            const nextIso = `${val}T12:00:00.000Z`;
+                            setDrafts((prev) =>
+                              prev
+                                .map((d) =>
+                                  d.tempId === item.tempId
+                                    ? { ...d, capturedDateIso: nextIso, blYear: val.slice(0, 4) }
+                                    : d
+                                )
+                                .sort((a, b) =>
+                                  (b.capturedDateIso || '').localeCompare(a.capturedDateIso || '')
+                                )
+                            );
+                          }}
+                          aria-label="주문 날짜 수정"
+                          className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-600 outline-none focus:border-indigo-500"
+                        />
                       </div>
 
                       <div className="flex items-start gap-2.5">

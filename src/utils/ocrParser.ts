@@ -286,25 +286,25 @@ function buildStatusFields(
   };
 }
 
-function extractCapturedDateIso(text: string, fallbackIndex: number): string {
+function extractCapturedDateIso(text: string, fallbackIndex: number): string | null {
   const now = new Date();
   const currentYear = now.getFullYear();
   const currentMonth = now.getMonth() + 1;
+  const sec = String(Math.max(0, 59 - (fallbackIndex % 60))).padStart(2, '0');
 
-  // 1. Full YYYY-MM-DD or YYYY.MM.DD
+  // 1. Full YYYY-MM-DD / YYYY.MM.DD / YYYY/MM/DD
   const fullMatch = text.match(/\b(20[2-3]\d)[.\-/](\d{1,2})[.\-/](\d{1,2})\b/);
   if (fullMatch) {
     const y = Number(fullMatch[1]);
     const m = Number(fullMatch[2]);
     const d = Number(fullMatch[3]);
     if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      const sec = String(Math.max(0, 59 - fallbackIndex)).padStart(2, '0');
       return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T12:00:${sec}.000Z`;
     }
   }
 
-  // 2. Korean "12월 18일" dates (prefer the latest date mentioned on that card, e.g. 12월 19일 입항 / 12월 18일)
-  const krDates = Array.from(text.matchAll(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/g))
+  // 2. Korean "12월 18일" dates (also tolerate OCR typo "12원 18일" / "12월18일")
+  const krDates = Array.from(text.matchAll(/(\d{1,2})\s*[월원]\s*(\d{1,2})\s*[일임]/g))
     .map((m) => ({ month: Number(m[1]), day: Number(m[2]) }))
     .filter((x) => x.month >= 1 && x.month <= 12 && x.day >= 1 && x.day <= 31);
 
@@ -312,12 +312,65 @@ function extractCapturedDateIso(text: string, fallbackIndex: number): string {
     // Pick the rightmost date on the card (order/registration date in Dailyshot list, e.g. 12월 18일)
     const picked = krDates[krDates.length - 1];
     const year = picked.month > currentMonth + 1 ? currentYear - 1 : currentYear;
-    const sec = String(Math.max(0, 59 - fallbackIndex)).padStart(2, '0');
     return `${year}-${String(picked.month).padStart(2, '0')}-${String(picked.day).padStart(2, '0')}T12:00:${sec}.000Z`;
   }
 
-  // 3. Fallback preserving top-to-bottom screenshot order (top item = newest)
-  return new Date(now.getTime() - fallbackIndex * 1000).toISOString();
+  // 3. Compact MM/DD or MM.DD (only when surrounded by whitespace/punctuation to avoid prices/tracking)
+  const shortMatch = text.match(/(?:^|\s)(\d{1,2})[./-](\d{1,2})(?:\s|\(|$)/);
+  if (shortMatch) {
+    const m = Number(shortMatch[1]);
+    const d = Number(shortMatch[2]);
+    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
+      const year = m > currentMonth + 1 ? currentYear - 1 : currentYear;
+      return `${year}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}T12:00:${sec}.000Z`;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Prevents undated items from getting `now` (today) and jumping above older dated items.
+ * Inherits nearest neighbor's date in top-to-bottom screenshot order.
+ */
+function fillMissingDatesFromNeighbors(drafts: ParsedOrderDraft[]): ParsedOrderDraft[] {
+  const nowMs = Date.now();
+  const hasAnyDate = drafts.some((d) => Boolean(d.capturedDateIso));
+  if (!hasAnyDate) {
+    return drafts.map((d, idx) => ({
+      ...d,
+      capturedDateIso: new Date(nowMs - idx * 1000).toISOString(),
+      blYear: d.blYear || String(new Date(nowMs).getFullYear()),
+    }));
+  }
+
+  const filled = drafts.map((d) => ({ ...d }));
+
+  // Pass 1: propagate forward (item below inherits item above minus 1s so it stays beneath)
+  for (let i = 0; i < filled.length; i++) {
+    if (!filled[i].capturedDateIso && i > 0 && filled[i - 1].capturedDateIso) {
+      const prevMs = Date.parse(filled[i - 1].capturedDateIso);
+      if (!Number.isNaN(prevMs)) {
+        const iso = new Date(prevMs - 1000).toISOString();
+        filled[i].capturedDateIso = iso;
+        filled[i].blYear = iso.slice(0, 4);
+      }
+    }
+  }
+
+  // Pass 2: propagate backward for leading undated items (plus 1s so it stays above item below)
+  for (let i = filled.length - 1; i >= 0; i--) {
+    if (!filled[i].capturedDateIso && i < filled.length - 1 && filled[i + 1].capturedDateIso) {
+      const nextMs = Date.parse(filled[i + 1].capturedDateIso);
+      if (!Number.isNaN(nextMs)) {
+        const iso = new Date(nextMs + 1000).toISOString();
+        filled[i].capturedDateIso = iso;
+        filled[i].blYear = iso.slice(0, 4);
+      }
+    }
+  }
+
+  return filled.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
 }
 
 export function parseOrdersFromText(rawText: string, sourceLabel?: string): ParsedOrderDraft[] {
@@ -388,7 +441,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       const store = detectStore(contextText, globalStore);
       const carrierCode = detectCarrier(contextText, globalCarrier);
       const { customsStatusText, deliveryStatusText } = buildStatusFields(stage, capturedStatusText);
-      const capturedDateIso = extractCapturedDateIso(contextText, idx);
+      const capturedDateIso = extractCapturedDateIso(contextText, idx) || '';
 
       const finalTitle =
         title && !/^상품명\s*없음$/i.test(title)
@@ -401,7 +454,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         title: finalTitle,
         store,
         hblNo: match.code.slice(0, 64),
-        blYear: capturedDateIso.slice(0, 4) || currentYear,
+        blYear: capturedDateIso ? capturedDateIso.slice(0, 4) : currentYear,
         carrierCode,
         domesticTrackingNo: /^\d{10,15}$/.test(match.code) ? match.code : '',
         stage,
@@ -414,7 +467,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       });
     });
 
-    return drafts.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
+    return fillMissingDatesFromNeighbors(drafts);
   }
 
   // Strategy 2: Order-list screenshots with status badges even without tracking numbers
@@ -469,7 +522,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         anchor.stage,
         anchor.matchedLabel
       );
-      const capturedDateIso = extractCapturedDateIso(blockText, idx);
+      const capturedDateIso = extractCapturedDateIso(blockText, idx) || '';
 
       drafts.push({
         tempId: `${Date.now()}-status-${idx}`,
@@ -477,7 +530,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
         title: title || `${store} 위스키 주문 #${idx + 1}`,
         store,
         hblNo: '',
-        blYear: capturedDateIso.slice(0, 4) || currentYear,
+        blYear: capturedDateIso ? capturedDateIso.slice(0, 4) : currentYear,
         carrierCode,
         domesticTrackingNo: '',
         stage: anchor.stage,
@@ -493,7 +546,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
       });
     });
 
-    return drafts.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
+    return fillMissingDatesFromNeighbors(drafts);
   }
 
   // Strategy 3: Price-anchored fallback
@@ -519,14 +572,14 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
           stage,
           detected?.matchedLabel || ''
         );
-        const capturedDateIso = extractCapturedDateIso(contextText, idx);
+        const capturedDateIso = extractCapturedDateIso(contextText, idx) || '';
         drafts.push({
           tempId: `${Date.now()}-fallback-${idx}`,
           selected: true,
           title: candidate,
           store: detectStore(contextText, globalStore),
           hblNo: '',
-          blYear: capturedDateIso.slice(0, 4) || currentYear,
+          blYear: capturedDateIso ? capturedDateIso.slice(0, 4) : currentYear,
           carrierCode: detectCarrier(contextText, globalCarrier),
           domesticTrackingNo: '',
           stage,
@@ -542,7 +595,7 @@ export function parseOrdersFromText(rawText: string, sourceLabel?: string): Pars
     }
   });
 
-  return drafts.sort((a, b) => b.capturedDateIso.localeCompare(a.capturedDateIso));
+  return fillMissingDatesFromNeighbors(drafts);
 }
 
 function isBadgeFillPixel(r: number, g: number, b: number): boolean {
