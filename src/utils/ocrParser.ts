@@ -309,13 +309,11 @@ function extractCapturedDateIso(text: string, fallbackIndex: number): string {
     .filter((x) => x.month >= 1 && x.month <= 12 && x.day >= 1 && x.day <= 31);
 
   if (krDates.length > 0) {
-    // Pick the rightmost/order date if multiple (or latest date)
-    const best = krDates.reduce((acc, cur) =>
-      cur.month * 100 + cur.day >= acc.month * 100 + acc.day ? cur : acc
-    );
-    const year = best.month > currentMonth + 1 ? currentYear - 1 : currentYear;
+    // Pick the rightmost date on the card (order/registration date in Dailyshot list, e.g. 12월 18일)
+    const picked = krDates[krDates.length - 1];
+    const year = picked.month > currentMonth + 1 ? currentYear - 1 : currentYear;
     const sec = String(Math.max(0, 59 - fallbackIndex)).padStart(2, '0');
-    return `${year}-${String(best.month).padStart(2, '0')}-${String(best.day).padStart(2, '0')}T12:00:${sec}.000Z`;
+    return `${year}-${String(picked.month).padStart(2, '0')}-${String(picked.day).padStart(2, '0')}T12:00:${sec}.000Z`;
   }
 
   // 3. Fallback preserving top-to-bottom screenshot order (top item = newest)

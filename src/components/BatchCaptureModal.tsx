@@ -60,7 +60,9 @@ export function BatchCaptureModal({
     setDrafts((prev) => {
       const existingCodes = new Set(prev.map((d) => d.hblNo).filter(Boolean));
       const deduped = incoming.filter((item) => !item.hblNo || !existingCodes.has(item.hblNo));
-      return [...prev, ...deduped];
+      return [...prev, ...deduped].sort((a, b) =>
+        (b.capturedDateIso || '').localeCompare(a.capturedDateIso || '')
+      );
     });
   }, []);
 
@@ -505,6 +507,11 @@ export function BatchCaptureModal({
                             </span>
                           )}
                         </div>
+                        {item.capturedDateIso && (
+                          <span className="font-mono text-[11px] font-medium text-slate-500">
+                            {item.capturedDateIso.slice(0, 10)}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-start gap-2.5">

@@ -13,6 +13,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
+  ArrowDownUp,
   ArrowUpCircle,
   Camera,
   CheckCircle2,
@@ -53,6 +54,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { BatchCaptureModal } from './components/BatchCaptureModal';
 import type { ParsedOrderDraft } from './utils/ocrParser';
 import {
+  getShipmentSortMs,
   type Shipment,
   type ShipmentStage,
   type TrackLookupResponse,
@@ -73,6 +75,7 @@ export function App() {
 
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingShipment, setEditingShipment] = useState<Shipment | null>(null);
@@ -272,18 +275,7 @@ export function App() {
               updatedAt: String(raw.updatedAt || ''),
             };
           });
-          items.sort((a, b) => {
-            const toMs = (s: Shipment) => {
-              const t0 = s.timeline[0]?.time ? Date.parse(s.timeline[0].time.replace(' ', 'T')) : NaN;
-              const cr = s.createdAt ? Date.parse(s.createdAt) : NaN;
-              const up = s.updatedAt ? Date.parse(s.updatedAt) : NaN;
-              if (!Number.isNaN(cr)) return cr;
-              if (!Number.isNaN(t0)) return t0;
-              if (!Number.isNaN(up)) return up;
-              return 0;
-            };
-            return toMs(b) - toMs(a);
-          });
+          items.sort((a, b) => getShipmentSortMs(b) - getShipmentSortMs(a));
           setShipments(items);
           setLoadingData(false);
         },
@@ -781,19 +773,12 @@ export function App() {
         item.customsStatusText.toLowerCase().includes(q) ||
         item.deliveryStatusText.toLowerCase().includes(q)
       );
-    }).sort((a, b) => {
-      const toMs = (s: Shipment) => {
-        const cr = s.createdAt ? Date.parse(s.createdAt) : NaN;
-        const t0 = s.timeline[0]?.time ? Date.parse(s.timeline[0].time.replace(' ', 'T')) : NaN;
-        const up = s.updatedAt ? Date.parse(s.updatedAt) : NaN;
-        if (!Number.isNaN(cr)) return cr;
-        if (!Number.isNaN(t0)) return t0;
-        if (!Number.isNaN(up)) return up;
-        return 0;
-      };
-      return toMs(b) - toMs(a);
-    });
-  }, [activeTab, searchQuery, shipments]);
+    }).sort((a, b) =>
+      sortOrder === 'newest'
+        ? getShipmentSortMs(b) - getShipmentSortMs(a)
+        : getShipmentSortMs(a) - getShipmentSortMs(b)
+    );
+  }, [activeTab, searchQuery, shipments, sortOrder]);
 
   const hasAnyKey = Boolean(
     settings?.unipassApiKey ||
@@ -1047,6 +1032,15 @@ export function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
+              title="날짜 정렬 순서 변경"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+            >
+              <ArrowDownUp className="h-3.5 w-3.5 text-blue-600" />
+              {sortOrder === 'newest' ? '최신순' : '오래된순'}
+            </button>
             <button
               type="button"
               onClick={handleReloadApp}

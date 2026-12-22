@@ -22,6 +22,7 @@ import {
   evaluateCustomsAndHandover,
   formatRelativeTime,
   getCarrierInfo,
+  getShipmentDisplayDate,
   STAGE_MAP,
   STAGES,
   type Shipment,
@@ -366,7 +367,7 @@ export function ShipmentCard({
             )}
           </button>
           <span className="font-mono text-[11px] text-slate-400">
-            {(shipment.timeline[0]?.time || shipment.createdAt || '').slice(0, 10) ||
+            {getShipmentDisplayDate(shipment) ||
               `${shipment.blYear || new Date().getFullYear()}년`}
           </span>
         </div>

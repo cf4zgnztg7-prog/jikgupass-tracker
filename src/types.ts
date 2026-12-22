@@ -329,6 +329,36 @@ export function buildUnipassLookupUrl(hblNo: string): string {
   return `https://unipass.customs.go.kr/csp/index.do?tabId=2#${encodeURIComponent(query)}`;
 }
 
+export function getShipmentDisplayDate(shipment: Shipment): string {
+  const t0 = (shipment.timeline[0]?.time || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t0)) return t0.slice(0, 10);
+  if (shipment.createdAt && /^\d{4}-\d{2}-\d{2}/.test(shipment.createdAt)) {
+    return shipment.createdAt.slice(0, 10);
+  }
+  if (shipment.updatedAt && /^\d{4}-\d{2}-\d{2}/.test(shipment.updatedAt)) {
+    return shipment.updatedAt.slice(0, 10);
+  }
+  return '';
+}
+
+export function getShipmentSortMs(shipment: Shipment): number {
+  const dateStr = getShipmentDisplayDate(shipment);
+  const crMs = shipment.createdAt ? Date.parse(shipment.createdAt) : NaN;
+  const upMs = shipment.updatedAt ? Date.parse(shipment.updatedAt) : NaN;
+  if (dateStr) {
+    const dayBase = Date.parse(`${dateStr}T12:00:00Z`);
+    if (!Number.isNaN(dayBase)) {
+      // Use exact time-of-day as tie-breaker within the same calendar day
+      const tieSource = !Number.isNaN(crMs) ? crMs : !Number.isNaN(upMs) ? upMs : 0;
+      const msInDay = tieSource > 0 ? ((tieSource % 86_400_000) + 86_400_000) % 86_400_000 : 0;
+      return dayBase + msInDay;
+    }
+  }
+  if (!Number.isNaN(crMs)) return crMs;
+  if (!Number.isNaN(upMs)) return upMs;
+  return 0;
+}
+
 export function formatRelativeTime(iso: string): string {
   if (!iso) return '아직 조회 안 함';
   const dt = new Date(iso);
