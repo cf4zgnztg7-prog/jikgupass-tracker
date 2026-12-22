@@ -92,6 +92,19 @@ export function App() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [deletingSelected, setDeletingSelected] = useState(false);
   const [refreshingIds, setRefreshingIds] = useState<Record<string, boolean>>({});
+  const LIVE_TRACKING_STORAGE_KEY = 'jikgupass_live_customs_tracking';
+  const [liveTrackingEnabled, setLiveTrackingEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(LIVE_TRACKING_STORAGE_KEY);
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const [lastLiveCheckAt, setLastLiveCheckAt] = useState<string>('');
+  const [liveSyncing, setLiveSyncing] = useState(false);
+  const liveSyncingRef = useRef(false);
+  const shipmentsRef = useRef<Shipment[]>(PREVIEW_SHIPMENTS);
 
   const [versionInfo, setVersionInfo] = useState<VersionInfo | null>(null);
   const initialBuildIdRef = useRef<string | null>(null);
@@ -597,29 +610,31 @@ export function App() {
           nextDeliveryStatus !== shipment.deliveryStatusText ||
           nextTimeline.length !== shipment.timeline.length;
 
-        try {
-          await updateDoc(doc(db, 'shipments', shipment.id), {
-            stage: nextStage,
-            customsStatusText: nextCustomsStatus,
-            customsLocation: nextCustomsLoc,
-            deliveryStatusText: nextDeliveryStatus,
-            timeline: nextTimeline.slice(0, 30),
-            hasNewUpdate: changed ? true : shipment.hasNewUpdate,
-            lastCheckedAt: data.checkedAt || nowIso,
-            updatedAt: nowIso,
-          });
-        } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `shipments/${shipment.id}`);
+        if (!silent || changed) {
+          try {
+            await updateDoc(doc(db, 'shipments', shipment.id), {
+              stage: nextStage,
+              customsStatusText: nextCustomsStatus,
+              customsLocation: nextCustomsLoc,
+              deliveryStatusText: nextDeliveryStatus,
+              timeline: nextTimeline.slice(0, 30),
+              hasNewUpdate: changed ? true : shipment.hasNewUpdate,
+              lastCheckedAt: data.checkedAt || nowIso,
+              updatedAt: nowIso,
+            });
+          } catch (err) {
+            handleFirestoreError(err, OperationType.UPDATE, `shipments/${shipment.id}`);
+          }
         }
 
         const firstNotice = data.notices?.[0];
-        if (!silent) {
+        if (!silent || changed || data.customs?.hasIssue) {
           if (data.customs?.hasIssue) {
             showToast(
               `⚠️ "${shipment.title}" 세관 보류/보완 또는 관세·주세 확인이 필요합니다!`,
               'error'
             );
-          } else if (nextStage === 'domestic_shipping' || nextStage === 'delivered') {
+          } else if ((nextStage === 'domestic_shipping' || nextStage === 'delivered') && changed) {
             showToast(
               `"${shipment.title}" 정상 통관 후 국내 택배사로 넘어갔습니다!`,
               'success'
@@ -630,7 +645,7 @@ export function App() {
               'success'
             );
           } else if (changed) {
-            showToast(`"${shipment.title}" 새 통관·배송 업데이트가 반영되었습니다!`, 'success');
+            showToast(`"${shipment.title}" 실시간 통관 상태가 업데이트되었습니다!`, 'success');
           } else if (data.mode === 'live') {
             showToast(`"${shipment.title}" 최신 상태 확인 완료 (변동 없음)`, 'info');
           } else {
@@ -655,6 +670,82 @@ export function App() {
     },
     [settings?.sweettrackerApiKey, settings?.unipassApiKey, showToast]
   );
+
+  useEffect(() => {
+    shipmentsRef.current = shipments;
+  }, [shipments]);
+
+  const toggleLiveTracking = useCallback(() => {
+    setLiveTrackingEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(LIVE_TRACKING_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors in private mode
+      }
+      showToast(
+        next
+          ? '실시간 통관 자동 추적을 켰습니다. (60초마다 자동 확인)'
+          : '실시간 통관 자동 추적을 일시 정지했습니다.',
+        'info'
+      );
+      return next;
+    });
+  }, [showToast]);
+
+  const runLiveCustomsSync = useCallback(async () => {
+    if (!auth.currentUser || !liveTrackingEnabled || liveSyncingRef.current) return;
+    const targets = shipmentsRef.current.filter(
+      (s) =>
+        Boolean(s.hblNo) &&
+        s.stage !== 'delivered' &&
+        !s.id.startsWith('sample-')
+    );
+    if (targets.length === 0) return;
+
+    liveSyncingRef.current = true;
+    setLiveSyncing(true);
+    try {
+      await Promise.all(targets.map((item) => refreshOneShipment(item, true)));
+      setLastLiveCheckAt(
+        new Date().toLocaleTimeString('ko-KR', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+      );
+    } finally {
+      liveSyncingRef.current = false;
+      setLiveSyncing(false);
+    }
+  }, [liveTrackingEnabled, refreshOneShipment]);
+
+  useEffect(() => {
+    if (!user || !liveTrackingEnabled) return;
+
+    const initialTimer = window.setTimeout(() => {
+      void runLiveCustomsSync();
+    }, 1500);
+
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void runLiveCustomsSync();
+      }
+    }, 60_000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runLiveCustomsSync();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user, liveTrackingEnabled, runLiveCustomsSync]);
 
   const toggleSelectMode = () => {
     setSelectMode((prev) => {
@@ -1119,6 +1210,37 @@ export function App() {
                 매주 월요일 자동 업데이트
               </span>
             )}
+            <button
+              type="button"
+              onClick={toggleLiveTracking}
+              title={
+                liveTrackingEnabled
+                  ? '클릭하여 실시간 통관 자동 추적 일시 정지'
+                  : '클릭하여 실시간 통관 자동 추적 켜기'
+              }
+              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 transition ${
+                liveTrackingEnabled
+                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100'
+                  : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  liveTrackingEnabled
+                    ? liveSyncing
+                      ? 'animate-ping bg-emerald-500'
+                      : 'animate-pulse bg-emerald-500'
+                    : 'bg-slate-400'
+                }`}
+              />
+              {liveTrackingEnabled
+                ? liveSyncing
+                  ? '통관 확인중...'
+                  : lastLiveCheckAt
+                    ? `실시간 통관 추적 ON (${lastLiveCheckAt})`
+                    : '실시간 통관 추적 ON'
+                : '실시간 통관 추적 OFF'}
+            </button>
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -1235,6 +1357,7 @@ export function App() {
                 key={shipment.id}
                 shipment={shipment}
                 isRefreshing={Boolean(refreshingIds[shipment.id])}
+                liveTrackingEnabled={liveTrackingEnabled}
                 selectMode={selectMode}
                 selected={selectedIds.has(shipment.id)}
                 onToggleSelect={toggleSelectId}

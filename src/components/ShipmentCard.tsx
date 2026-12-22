@@ -31,6 +31,7 @@ import {
 interface ShipmentCardProps {
   shipment: Shipment;
   isRefreshing: boolean;
+  liveTrackingEnabled?: boolean;
   selectMode?: boolean;
   selected?: boolean;
   onToggleSelect?: (id: string) => void;
@@ -44,6 +45,7 @@ interface ShipmentCardProps {
 export function ShipmentCard({
   shipment,
   isRefreshing,
+  liveTrackingEnabled = true,
   selectMode = false,
   selected = false,
   onToggleSelect,
@@ -271,7 +273,19 @@ export function ShipmentCard({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-indigo-900">
                 <ShieldCheck className="h-4 w-4 text-indigo-600" />
-                <span>관세청 통관 현황</span>
+                <span>
+                  {shipment.stage === 'delivered' || shipment.stage === 'domestic_shipping'
+                    ? '통관 완료 기록'
+                    : '실시간 통관 추적'}
+                </span>
+                {liveTrackingEnabled &&
+                  shipment.stage !== 'delivered' &&
+                  shipment.stage !== 'domestic_shipping' && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" />
+                      실시간
+                    </span>
+                  )}
               </div>
               {shipment.hblNo && (
                 <a
