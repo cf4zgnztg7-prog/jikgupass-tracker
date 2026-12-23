@@ -396,21 +396,6 @@ export function ShipmentCard({
                     </span>
                   )}
               </div>
-              {shipment.hblNo && (
-                <a
-                  href={buildUnipassLookupUrl(shipment.hblNo)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => {
-                    onCopy('관세청 조회용 운송장 (열린 창에 붙여넣기)', shipment.hblNo);
-                  }}
-                  title="클릭 시 운송장 번호 자동 복사 후 관세청 페이지 열기"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline"
-                >
-                  관세청 조회
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
             </div>
             <p className="mt-1.5 text-sm font-semibold text-slate-800">
               {shipment.customsStatusText || '통관 정보 대기중'}
@@ -432,6 +417,22 @@ export function ShipmentCard({
                 </button>
               )}
             </div>
+            {shipment.hblNo && (
+              <a
+                href={buildUnipassLookupUrl(shipment.hblNo)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  onCopy('관세청 조회용 운송장 (열린 창에 붙여넣기)', shipment.hblNo);
+                }}
+                title="클릭 시 운송장 번호 자동 복사 후 관세청 페이지 열기"
+                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-indigo-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-indigo-700"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                관세청 통관조회 (번호 자동복사)
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
           </div>
 
           {/* Domestic Delivery Box */}
@@ -441,17 +442,6 @@ export function ShipmentCard({
                 <Truck className="h-4 w-4 text-blue-600" />
                 <span>국내 택배 ({carrier.name})</span>
               </div>
-              {effectiveDomesticNo && (
-                <a
-                  href={carrier.buildUrl(effectiveDomesticNo)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-600 hover:underline"
-                >
-                  택배조회
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-              )}
             </div>
             <p className="mt-1.5 text-sm font-semibold text-slate-800">
               {shipment.deliveryStatusText || '국내 택배 인계 대기중'}
@@ -475,6 +465,22 @@ export function ShipmentCard({
                 </button>
               )}
             </div>
+            {effectiveDomesticNo && (
+              <a
+                href={carrier.buildUrl(effectiveDomesticNo)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  onCopy(`${carrier.name} 송장번호`, effectiveDomesticNo);
+                }}
+                title={`${carrier.name} 공식 배송조회 바로 열기`}
+                className="mt-2.5 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-2 text-xs font-bold text-white shadow-xs transition hover:bg-blue-700"
+              >
+                <Truck className="h-3.5 w-3.5" />
+                {carrier.name} 배송조회 바로 열기
+                <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
           </div>
         </div>
 
