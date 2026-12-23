@@ -360,6 +360,39 @@ export function getShipmentSortMs(shipment: Shipment): number {
   return 0;
 }
 
+export function getShipmentDurationLabel(shipment: Shipment): string {
+  const baseDateStr = getShipmentDisplayDate(shipment);
+  if (!baseDateStr) return '';
+  const startMs = Date.parse(`${baseDateStr}T00:00:00Z`);
+  if (Number.isNaN(startMs)) return '';
+
+  // For delivered orders, compare earliest and latest timeline dates if available
+  if (shipment.stage === 'delivered') {
+    const timelineDates = shipment.timeline
+      .map((t) => (t.time || '').slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .map((d) => Date.parse(`${d}T00:00:00Z`))
+      .filter((ms) => !Number.isNaN(ms));
+    if (timelineDates.length >= 2) {
+      const spanDays = Math.max(
+        0,
+        Math.round((Math.max(...timelineDates) - Math.min(...timelineDates)) / 86_400_000)
+      );
+      return spanDays === 0 ? '당일 완료' : `총 ${spanDays}일 소요`;
+    }
+    return '';
+  }
+
+  // For active shipments, show elapsed days since order/arrival date
+  const nowUtc = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+  const elapsedDays = Math.round((nowUtc - startMs) / 86_400_000);
+  if (elapsedDays < 0 || elapsedDays > 365) return '';
+  if (elapsedDays === 0) return '오늘';
+  if (shipment.stage === 'customs_cleared') return `통관완료 · D+${elapsedDays}`;
+  if (shipment.stage === 'domestic_shipping') return `배송 D+${elapsedDays}`;
+  return `진행 D+${elapsedDays}`;
+}
+
 export function formatRelativeTime(iso: string): string {
   if (!iso) return '아직 조회 안 함';
   const dt = new Date(iso);

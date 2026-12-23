@@ -15,6 +15,8 @@ import {
 import {
   ArrowDownUp,
   ArrowUpCircle,
+  BarChart3,
+  Calculator,
   Camera,
   CheckCircle2,
   CheckSquare,
@@ -24,6 +26,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Moon,
   PackageCheck,
   PackagePlus,
   Plane,
@@ -33,6 +36,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Sun,
   Trash2,
   Truck,
 } from 'lucide-react';
@@ -52,6 +56,8 @@ import { ShipmentCard } from './components/ShipmentCard';
 import { ShipmentModal, type ShipmentFormValues } from './components/ShipmentModal';
 import { SettingsModal } from './components/SettingsModal';
 import { BatchCaptureModal } from './components/BatchCaptureModal';
+import { TaxCalculatorModal } from './components/TaxCalculatorModal';
+import { StatsExportModal } from './components/StatsExportModal';
 import type { ParsedOrderDraft } from './utils/ocrParser';
 import {
   getShipmentSortMs,
@@ -84,6 +90,51 @@ export function App() {
       return false;
     }
   });
+
+  const DARK_MODE_STORAGE_KEY = 'jikgupass_dark_mode';
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem(DARK_MODE_STORAGE_KEY);
+      if (saved !== null) return saved === 'true';
+      return window.matchMedia?.('(prefers-color-scheme: dark)').matches || false;
+    } catch {
+      return false;
+    }
+  });
+
+  const PRICES_STORAGE_KEY = 'jikgupass_purchase_prices';
+  const [purchasePrices, setPurchasePrices] = useState<Record<string, number>>(() => {
+    try {
+      const saved = window.localStorage.getItem(PRICES_STORAGE_KEY);
+      return saved ? (JSON.parse(saved) as Record<string, number>) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [taxCalcOpen, setTaxCalcOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', darkMode);
+    try {
+      window.localStorage.setItem(DARK_MODE_STORAGE_KEY, String(darkMode));
+    } catch {
+      // Ignore storage error
+    }
+  }, [darkMode]);
+
+  const handlePriceChange = useCallback((shipmentId: string, priceKrw: number) => {
+    setPurchasePrices((prev) => {
+      const next = { ...prev, [shipmentId]: priceKrw };
+      try {
+        window.localStorage.setItem(PRICES_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingShipment, setEditingShipment] = useState<Shipment | null>(null);
@@ -1057,6 +1108,20 @@ export function App() {
 
             <button
               type="button"
+              onClick={() => setDarkMode((v) => !v)}
+              aria-label={darkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
+              title={darkMode ? '라이트 모드로 전환' : '다크 모드로 전환'}
+              className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+            >
+              {darkMode ? (
+                <Sun className="h-4 w-4 text-amber-400" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSettingsOpen(true)}
               aria-label="API 및 앱 설정"
               className="rounded-xl border border-slate-200 bg-white p-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
@@ -1359,7 +1424,23 @@ export function App() {
                 : '실시간 통관 추적 OFF'}
             </button>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setTaxCalcOpen(true)}
+              className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200 transition hover:bg-amber-100"
+            >
+              <Calculator className="h-3 w-3" />
+              관세·주세 계산기
+            </button>
+            <button
+              type="button"
+              onClick={() => setStatsOpen(true)}
+              className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-200 transition hover:bg-blue-100"
+            >
+              <BarChart3 className="h-3 w-3" />
+              기록·CSV
+            </button>
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
@@ -1528,6 +1609,21 @@ export function App() {
           await checkAppVersion(true, false);
         }}
         onReloadApp={handleReloadApp}
+      />
+
+      {/* Whisky Customs / Liquor Tax Estimator Modal */}
+      <TaxCalculatorModal
+        open={taxCalcOpen}
+        onClose={() => setTaxCalcOpen(false)}
+      />
+
+      {/* Monthly/Yearly Purchase Stats & CSV/JSON Export Modal */}
+      <StatsExportModal
+        open={statsOpen}
+        shipments={shipments}
+        purchasePrices={purchasePrices}
+        onPriceChange={handlePriceChange}
+        onClose={() => setStatsOpen(false)}
       />
 
       {/* Floating Toast */}

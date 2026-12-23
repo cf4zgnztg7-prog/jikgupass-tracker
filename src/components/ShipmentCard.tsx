@@ -23,6 +23,7 @@ import {
   formatRelativeTime,
   getCarrierInfo,
   getShipmentDisplayDate,
+  getShipmentDurationLabel,
   STAGE_MAP,
   STAGES,
   type Shipment,
@@ -65,6 +66,7 @@ export function ShipmentCard({
   const effectiveDomesticNo = shipment.domesticTrackingNo || shipment.hblNo;
   const handover = evaluateCustomsAndHandover(shipment);
   const displayDate = getShipmentDisplayDate(shipment);
+  const durationLabel = getShipmentDurationLabel(shipment);
 
   const handleCopy = (field: 'hbl' | 'domestic', label: string, value: string) => {
     if (!value) return;
@@ -117,6 +119,11 @@ export function ShipmentCard({
             </span>
           )}
           <h3 className="truncate text-sm font-semibold text-slate-800">{shipment.title}</h3>
+          {durationLabel && (
+            <span className="hidden shrink-0 rounded-md bg-white px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-emerald-200 sm:inline">
+              {durationLabel}
+            </span>
+          )}
           <span className="hidden shrink-0 text-[11px] text-slate-500 md:inline">
             {carrier.name}
           </span>
@@ -217,9 +224,14 @@ export function ShipmentCard({
                 <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
                   {shipment.store || '데일리샷'}
                 </span>
-                {getShipmentDisplayDate(shipment) && (
+                {displayDate && (
                   <span className="inline-flex items-center rounded-md bg-slate-50 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
-                    {getShipmentDisplayDate(shipment)}
+                    {displayDate}
+                  </span>
+                )}
+                {durationLabel && (
+                  <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 ring-1 ring-blue-100">
+                    {durationLabel}
                   </span>
                 )}
                 <span
