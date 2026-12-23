@@ -8,7 +8,6 @@ import {
   EyeOff,
   KeyRound,
   Lock,
-  Radio,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -26,8 +25,6 @@ interface SettingsModalProps {
   onClose: () => void;
   onSave: (values: {
     personalCustomsCode: string;
-    unipassApiKey: string;
-    sweettrackerApiKey: string;
     autoCheckUpdates: boolean;
   }) => Promise<void>;
   onCheckAppUpdate: () => Promise<void>;
@@ -50,8 +47,6 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [personalCustomsCode, setPersonalCustomsCode] = useState('');
   const [showCustomsCode, setShowCustomsCode] = useState(false);
-  const [unipassApiKey, setUnipassApiKey] = useState('');
-  const [sweettrackerApiKey, setSweettrackerApiKey] = useState('');
   const [autoCheckUpdates, setAutoCheckUpdates] = useState(true);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -62,9 +57,7 @@ export function SettingsModal({
     setPersonalCustomsCode(
       settings?.personalCustomsCode || (legacyIsPCode ? rawKey.trim().toUpperCase() : '')
     );
-    setUnipassApiKey(legacyIsPCode ? '' : rawKey);
     setShowCustomsCode(false);
-    setSweettrackerApiKey(settings?.sweettrackerApiKey || '');
     setAutoCheckUpdates(settings?.autoCheckUpdates ?? true);
   }, [open, settings]);
 
@@ -87,8 +80,6 @@ export function SettingsModal({
     const normalizedP = /^p\d{12}$/i.test(cleanedP) ? cleanedP.toUpperCase() : cleanedP;
     await onSave({
       personalCustomsCode: normalizedP.slice(0, 32),
-      unipassApiKey: unipassApiKey.trim().slice(0, 160),
-      sweettrackerApiKey: sweettrackerApiKey.trim().slice(0, 160),
       autoCheckUpdates,
     });
   };
@@ -99,7 +90,7 @@ export function SettingsModal({
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
           <div className="flex items-center gap-2">
             <KeyRound className="h-5 w-5 text-blue-600" />
-            <h2 className="text-lg font-bold text-slate-900">관세청 통관부호 · 실시간 API 설정</h2>
+            <h2 className="text-lg font-bold text-slate-900">관세청 통관부호 · 설정</h2>
           </div>
           <button
             type="button"
@@ -174,98 +165,7 @@ export function SettingsModal({
             )}
           </div>
 
-          {/* 2. Separate Korea Customs Open API Key for Live Auto-Tracking */}
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Radio className="h-4 w-4 text-emerald-600" />
-                <label className="text-sm font-bold text-emerald-950">
-                  관세청 실시간 통관 API 인증키
-                </label>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    unipassApiKey.trim() || versionInfo?.hasServerUnipassKey
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {unipassApiKey.trim() || versionInfo?.hasServerUnipassKey ? '연결됨' : '미연결'}
-                </span>
-              </div>
-              <a
-                href="https://unipass.customs.go.kr/csp/index.do"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
-              >
-                무료 인증키 발급
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              P번호와 별도로 <strong>화물통관진행정보 조회 오픈API 인증키</strong>를 입력하면 60초마다 세관 통관 상태를 자동으로 불러옵니다.
-            </p>
-            <input
-              type="password"
-              maxLength={160}
-              value={unipassApiKey}
-              onChange={(e) => setUnipassApiKey(e.target.value)}
-              placeholder={
-                versionInfo?.hasServerUnipassKey
-                  ? '서버 기본 키가 설정됨 (개인 키로 덮어쓰기 가능)'
-                  : '관세청 오픈API 인증키 입력 (비워둬도 공식 조회 가능)'
-              }
-              className="mt-2.5 w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-            />
-          </div>
-
-          {/* 3. Domestic Carrier Auto-Track Key */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <label className="text-sm font-bold text-slate-900">
-                  국내 택배 자동조회 키
-                </label>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                    sweettrackerApiKey.trim() || versionInfo?.hasServerSweettrackerKey
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {sweettrackerApiKey.trim() || versionInfo?.hasServerSweettrackerKey
-                    ? '연결됨'
-                    : '미연결'}
-                </span>
-              </div>
-              <a
-                href="https://tracking.sweettracker.co.kr/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline"
-              >
-                발급 안내
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-slate-600">
-              입력하지 않아도 각 카드의 <strong>택배조회</strong> 버튼으로 CJ대한통운·우체국·한진·롯데·로젠 공식 배송 화면을 바로 열 수 있습니다.
-            </p>
-            <input
-              type="password"
-              maxLength={160}
-              value={sweettrackerApiKey}
-              onChange={(e) => setSweettrackerApiKey(e.target.value)}
-              placeholder={
-                versionInfo?.hasServerSweettrackerKey
-                  ? '서버 기본 키가 설정됨 (개인 키로 덮어쓰기 가능)'
-                  : '스마트택배 API 키 입력 (선택)'
-              }
-              className="mt-2.5 w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 font-mono text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-            />
-          </div>
-
-          {/* 4. Weekly Monday Auto-Update & Refresh Controls */}
+          {/* 2. Weekly Monday Auto-Update & Refresh Controls */}
           <div className="rounded-xl border border-slate-200 p-4">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-start gap-2.5">

@@ -926,8 +926,6 @@ export function App() {
 
   const handleSaveSettings = async (values: {
     personalCustomsCode: string;
-    unipassApiKey: string;
-    sweettrackerApiKey: string;
     autoCheckUpdates: boolean;
   }) => {
     const activeUser = await ensureSignedIn();
@@ -937,13 +935,13 @@ export function App() {
       await setDoc(doc(db, 'userSettings', activeUser.uid), {
         ownerId: activeUser.uid,
         personalCustomsCode: values.personalCustomsCode,
-        unipassApiKey: values.unipassApiKey,
-        sweettrackerApiKey: values.sweettrackerApiKey,
+        unipassApiKey: settings?.unipassApiKey || '',
+        sweettrackerApiKey: settings?.sweettrackerApiKey || '',
         autoCheckUpdates: values.autoCheckUpdates,
         updatedAt: new Date().toISOString(),
       });
       setSettingsOpen(false);
-      showToast('관세청 통관부호와 API 설정이 안전하게 저장되었습니다.', 'success');
+      showToast('관세청 통관부호와 설정이 안전하게 저장되었습니다.', 'success');
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `userSettings/${activeUser.uid}`);
     } finally {
