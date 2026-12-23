@@ -1063,23 +1063,24 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {/* Compact Multi-select Delete Toggle Button */}
+            {/* Icon-only Multi-select Delete Toggle Button */}
             <button
               type="button"
               onClick={toggleSelectMode}
               disabled={shipments.length === 0}
-              className={`inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition disabled:opacity-50 ${
+              aria-label={selectMode ? '선택 모드 종료' : '목록 선택 삭제'}
+              title={selectMode ? '선택 모드 종료' : '목록 선택 삭제'}
+              className={`rounded-xl p-2 transition disabled:opacity-50 ${
                 selectMode
                   ? 'bg-red-600 text-white hover:bg-red-700'
                   : 'border border-red-200 bg-red-50/80 text-red-600 hover:bg-red-100'
               }`}
             >
               {selectMode ? (
-                <CheckSquare className="h-3 w-3" />
+                <CheckSquare className="h-4 w-4" />
               ) : (
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="h-4 w-4" />
               )}
-              <span>{selectMode ? '종료' : '선택삭제'}</span>
             </button>
 
             {/* App Update / Hard Reload Button */}
@@ -1484,10 +1485,11 @@ export function App() {
                 type="button"
                 disabled={selectedIds.size === 0 || deletingSelected}
                 onClick={() => void handleDeleteSelected()}
-                className="inline-flex items-center gap-1 rounded-md bg-red-600 px-2.5 py-1 font-bold text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
+                aria-label={`선택 항목 삭제 (${selectedIds.size}건)`}
+                title={`선택 항목 삭제 (${selectedIds.size}건)`}
+                className="inline-flex items-center justify-center rounded-lg bg-red-600 p-2 text-white shadow-xs transition hover:bg-red-700 disabled:opacity-50"
               >
-                <Trash2 className="h-3 w-3" />
-                {deletingSelected ? '삭제중...' : `삭제 (${selectedIds.size})`}
+                <Trash2 className={`h-3.5 w-3.5 ${deletingSelected ? 'animate-pulse' : ''}`} />
               </button>
             </div>
           </div>
