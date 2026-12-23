@@ -346,6 +346,15 @@ export function BatchCaptureModal({
                 <p className="mt-1 text-[11px] text-indigo-600">
                   데일리샷 앱 → 마이페이지 → 주문내역 화면을 캡처해 올리면 완료/진행중 그대로 한 번에 저장됩니다
                 </p>
+                <a
+                  href="https://dailyshot.co/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-2.5 inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-50"
+                >
+                  데일리샷 바로 열기 ↗
+                </a>
               </div>
 
               {/* Uploaded Previews */}

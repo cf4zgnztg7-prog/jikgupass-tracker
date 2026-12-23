@@ -66,7 +66,7 @@ function formatUnipassTimestamp(raw) {
   if (digits.length === 8) {
     return `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}`;
   }
-  return String(raw || '').trim();
+  return String(raw || '').trim().slice(0, 40);
 }
 
 function inferCustomsStage(statusText) {

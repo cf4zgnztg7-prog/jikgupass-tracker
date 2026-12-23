@@ -389,6 +389,10 @@ export function ShipmentCard({
                   href={buildUnipassLookupUrl(shipment.hblNo)}
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={() => {
+                    onCopy('관세청 조회용 운송장 (열린 창에 붙여넣기)', shipment.hblNo);
+                  }}
+                  title="클릭 시 운송장 번호 자동 복사 후 관세청 페이지 열기"
                   className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:underline"
                 >
                   관세청 조회

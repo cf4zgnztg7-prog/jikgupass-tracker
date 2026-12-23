@@ -180,8 +180,17 @@ export function SettingsModal({
               <div className="flex items-center gap-1.5">
                 <Radio className="h-4 w-4 text-emerald-600" />
                 <label className="text-sm font-bold text-emerald-950">
-                  관세청 실시간 통관 API 인증키 (선택)
+                  관세청 실시간 통관 API 인증키
                 </label>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    unipassApiKey.trim() || versionInfo?.hasServerUnipassKey
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {unipassApiKey.trim() || versionInfo?.hasServerUnipassKey ? '연결됨' : '미연결'}
+                </span>
               </div>
               <a
                 href="https://unipass.customs.go.kr/csp/index.do"
@@ -212,10 +221,23 @@ export function SettingsModal({
 
           {/* 3. Domestic Carrier Auto-Track Key */}
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-sm font-bold text-slate-900">
-                국내 택배 자동조회 키 (선택)
-              </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <label className="text-sm font-bold text-slate-900">
+                  국내 택배 자동조회 키
+                </label>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                    sweettrackerApiKey.trim() || versionInfo?.hasServerSweettrackerKey
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-amber-100 text-amber-800'
+                  }`}
+                >
+                  {sweettrackerApiKey.trim() || versionInfo?.hasServerSweettrackerKey
+                    ? '연결됨'
+                    : '미연결'}
+                </span>
+              </div>
               <a
                 href="https://tracking.sweettracker.co.kr/"
                 target="_blank"
