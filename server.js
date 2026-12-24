@@ -330,11 +330,11 @@ app.post('/api/track/lookup', verifyCaller, async (req, res) => {
     }
   } else if (hblNo && isPersonalCustomsCode) {
     notices.push(
-      '관세청 통관부호가 등록되어 있습니다. 카드의 [관세청 조회] 버튼으로 실시간 통관 상태를 바로 확인하세요.'
+      '카드의 [관세청 통관조회] 버튼을 눌러 최신 통관 상태를 바로 확인하세요.'
     );
   } else if (hblNo && !effectiveUnipassKey) {
     notices.push(
-      '설정에서 관세청 통관부호(P번호)를 등록하거나 카드의 [관세청 조회] 버튼으로 바로 확인할 수 있습니다.'
+      '카드의 [관세청 통관조회] 버튼으로 최신 통관 상태를 바로 확인할 수 있습니다.'
     );
   }
 
@@ -348,7 +348,7 @@ app.post('/api/track/lookup', verifyCaller, async (req, res) => {
       );
     }
   } else if (domesticTrackingNo && !effectiveSweetKey) {
-    notices.push('국내택배 자동조회 키가 없으면 카드의 택배사 공식 조회 버튼으로 바로 확인할 수 있습니다.');
+    notices.push('카드의 [배송조회 바로 열기] 버튼으로 택배사 공식 화면을 바로 확인할 수 있습니다.');
   }
 
   const mergedTimeline = [

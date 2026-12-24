@@ -385,7 +385,9 @@ export function ShipmentCard({
                 <span>
                   {shipment.stage === 'delivered' || shipment.stage === 'domestic_shipping'
                     ? '통관 완료 기록'
-                    : '실시간 통관 추적'}
+                    : liveTrackingEnabled
+                      ? '실시간 통관 추적'
+                      : '통관 정보 (직접 조회)'}
                 </span>
                 {liveTrackingEnabled &&
                   shipment.stage !== 'delivered' &&

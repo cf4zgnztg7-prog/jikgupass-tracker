@@ -790,7 +790,7 @@ export function App() {
             showToast(`"${shipment.title}" 최신 상태 확인 완료 (변동 없음)`, 'info');
           } else {
             showToast(
-              firstNotice || '조회 시각이 갱신되었습니다. 설정에서 API 키를 입력하면 실시간 연동됩니다.',
+              firstNotice || '조회 시각이 갱신되었습니다. 카드의 [관세청 통관조회] / [배송조회 바로 열기] 버튼으로 최신 상태를 확인하세요.',
               'info'
             );
           }
@@ -833,8 +833,15 @@ export function App() {
     });
   }, [showToast]);
 
+  const hasAnyKey = Boolean(
+    settings?.unipassApiKey ||
+      settings?.sweettrackerApiKey ||
+      versionInfo?.hasServerUnipassKey ||
+      versionInfo?.hasServerSweettrackerKey
+  );
+
   const runLiveCustomsSync = useCallback(async () => {
-    if (!auth.currentUser || !liveTrackingEnabled || liveSyncingRef.current) return;
+    if (!auth.currentUser || !liveTrackingEnabled || !hasAnyKey || liveSyncingRef.current) return;
     const targets = shipmentsRef.current.filter(
       (s) =>
         Boolean(s.hblNo) &&
@@ -858,10 +865,10 @@ export function App() {
       liveSyncingRef.current = false;
       setLiveSyncing(false);
     }
-  }, [liveTrackingEnabled, refreshOneShipment]);
+  }, [hasAnyKey, liveTrackingEnabled, refreshOneShipment]);
 
   useEffect(() => {
-    if (!user || !liveTrackingEnabled) return;
+    if (!user || !liveTrackingEnabled || !hasAnyKey) return;
 
     const initialTimer = window.setTimeout(() => {
       void runLiveCustomsSync();
@@ -885,7 +892,7 @@ export function App() {
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [user, liveTrackingEnabled, runLiveCustomsSync]);
+  }, [user, hasAnyKey, liveTrackingEnabled, runLiveCustomsSync]);
 
   const toggleSelectMode = () => {
     setSelectMode((prev) => {
@@ -1013,13 +1020,6 @@ export function App() {
         : getShipmentSortMs(a) - getShipmentSortMs(b)
     );
   }, [activeTab, hideCompleted, searchQuery, shipments, sortOrder]);
-
-  const hasAnyKey = Boolean(
-    settings?.unipassApiKey ||
-      settings?.sweettrackerApiKey ||
-      versionInfo?.hasServerUnipassKey ||
-      versionInfo?.hasServerSweettrackerKey
-  );
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
@@ -1391,37 +1391,43 @@ export function App() {
                 매주 월요일 자동 업데이트
               </span>
             )}
-            <button
-              type="button"
-              onClick={toggleLiveTracking}
-              title={
-                liveTrackingEnabled
-                  ? '클릭하여 실시간 통관 자동 추적 일시 정지'
-                  : '클릭하여 실시간 통관 자동 추적 켜기'
-              }
-              className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 transition ${
-                liveTrackingEnabled
-                  ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100'
-                  : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
+            {hasAnyKey ? (
+              <button
+                type="button"
+                onClick={toggleLiveTracking}
+                title={
                   liveTrackingEnabled
-                    ? liveSyncing
-                      ? 'animate-ping bg-emerald-500'
-                      : 'animate-pulse bg-emerald-500'
-                    : 'bg-slate-400'
+                    ? '클릭하여 실시간 통관 자동 추적 일시 정지'
+                    : '클릭하여 실시간 통관 자동 추적 켜기'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 transition ${
+                  liveTrackingEnabled
+                    ? 'bg-emerald-50 text-emerald-700 ring-emerald-200 hover:bg-emerald-100'
+                    : 'bg-white text-slate-500 ring-slate-200 hover:bg-slate-50'
                 }`}
-              />
-              {liveTrackingEnabled
-                ? liveSyncing
-                  ? '통관 확인중...'
-                  : lastLiveCheckAt
-                    ? `실시간 통관 추적 ON (${lastLiveCheckAt})`
-                    : '실시간 통관 추적 ON'
-                : '실시간 통관 추적 OFF'}
-            </button>
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    liveTrackingEnabled
+                      ? liveSyncing
+                        ? 'animate-ping bg-emerald-500'
+                        : 'animate-pulse bg-emerald-500'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                {liveTrackingEnabled
+                  ? liveSyncing
+                    ? '통관 확인중...'
+                    : lastLiveCheckAt
+                      ? `실시간 통관 추적 ON (${lastLiveCheckAt})`
+                      : '실시간 통관 추적 ON'
+                  : '실시간 통관 추적 OFF'}
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200">
+                직접 조회 모드
+              </span>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
             <button
@@ -1555,7 +1561,7 @@ export function App() {
                 key={shipment.id}
                 shipment={shipment}
                 isRefreshing={Boolean(refreshingIds[shipment.id])}
-                liveTrackingEnabled={liveTrackingEnabled}
+                liveTrackingEnabled={liveTrackingEnabled && hasAnyKey}
                 selectMode={selectMode}
                 selected={selectedIds.has(shipment.id)}
                 onToggleSelect={toggleSelectId}
